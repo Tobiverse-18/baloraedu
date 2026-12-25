@@ -315,6 +315,7 @@ class StaffProfile(models.Model):
                 school_id=self.school_id,
                 user_id=self.user_id,
                 role__in=allowed_roles,
+                status=SchoolMembership.Status.ACTIVE,
             ).exists()
 
             if not membership_exists:

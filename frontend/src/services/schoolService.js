@@ -1,28 +1,57 @@
+
 import api from './api';
 
 const schoolService = {
   async registerSchool(schoolData) {
-    const response = await api.post(
-      '/schools/register/',
-      schoolData
-    );
-
+    const response = await api.post('/schools/register/', schoolData);
     return response.data;
   },
 
   async getMySchools() {
-    const response = await api.get(
-      '/schools/my-schools/'
-    );
+    const response = await api.get('/schools/my-schools/');
+    return response.data;
+  },
 
+  async getPublicSchool(slug) {
+    const response = await api.get(`/schools/public/${slug}/`);
     return response.data;
   },
 
   async getWorkspace(schoolId) {
-    const response = await api.get(
-      `/schools/${schoolId}/workspace/`
-    );
+    const response = await api.get(`/schools/${schoolId}/workspace/`);
+    return response.data;
+  },
 
+  async getDashboard(schoolId) {
+    const response = await api.get(`/schools/${schoolId}/dashboard/`);
+    return response.data;
+  },
+
+  async getStudents(schoolId) {
+    const response = await api.get(`/schools/${schoolId}/students/`);
+    return response.data;
+  },
+
+  async createStudent(schoolId, studentData) {
+    const response = await api.post(
+      `/schools/${schoolId}/students/`,
+      studentData
+    );
+    return response.data;
+  },
+
+  async getStudent(schoolId, studentId) {
+    const response = await api.get(
+      `/schools/${schoolId}/students/${studentId}/`
+    );
+    return response.data;
+  },
+
+  async updateStudent(schoolId, studentId, studentData) {
+    const response = await api.patch(
+      `/schools/${schoolId}/students/${studentId}/`,
+      studentData
+    );
     return response.data;
   },
 
@@ -30,7 +59,6 @@ const schoolService = {
     const response = await api.get(
       `/schools/${schoolId}/members/${membershipId}/permissions/`
     );
-
     return response.data;
   },
 
@@ -47,19 +75,13 @@ const schoolService = {
         is_granted: isGranted,
       }
     );
-
     return response.data;
   },
 
-  async removeMemberPermission(
-    schoolId,
-    membershipId,
-    permission
-  ) {
+  async removeMemberPermission(schoolId, membershipId, permission) {
     const response = await api.delete(
       `/schools/${schoolId}/members/${membershipId}/permissions/${permission}/`
     );
-
     return response.data;
   },
 };

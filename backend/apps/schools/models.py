@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from django.utils.text import slugify
+from django.db.models import Q
 
 from .permission_registry import (
     SCHOOL_PERMISSION_CHOICES,
@@ -51,6 +52,11 @@ class School(models.Model):
         upload_to="schools/logos/",
         blank=True,
         null=True,
+    )
+
+    accepting_applications = models.BooleanField(
+        default=True,
+        help_text="Whether this school accepts public membership applications.",
     )
 
     status = models.CharField(
@@ -167,9 +173,9 @@ class SchoolMembership(models.Model):
 
         constraints = [
             models.UniqueConstraint(
-                fields=["school", "user"],
-                name="unique_user_school_membership",
-            )
+                fields=["school", "user", "role"],
+                name="unique_user_school_role_membership",
+            ),
         ]
 
         indexes = [
@@ -190,10 +196,102 @@ class SchoolMembership(models.Model):
         )
 
 
+class SchoolInvitation(models.Model):
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACCEPTED = "accepted", "Accepted"
+        REVOKED = "revoked", "Revoked"
+        EXPIRED = "expired", "Expired"
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    school = models.ForeignKey(
+        School,
+        on_delete=models.CASCADE,
+        related_name="invitations",
+    )
+
+    email = models.EmailField(
+        max_length=254,
+        db_index=True,
+    )
+
+    role = models.CharField(
+        max_length=20,
+        choices=SchoolMembership.Role.choices,
+    )
+
+    token_hash = models.CharField(
+        max_length=64,
+        unique=True,
+    )
+
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="school_invitations_created",
+    )
+
+    expires_at = models.DateTimeField()
+
+    accepted_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+
+    class Meta:
+        verbose_name = "School Invitation"
+        verbose_name_plural = "School Invitations"
+        ordering = ["-created_at"]
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "email"],
+                condition=Q(status="pending"),
+                name="unique_pending_school_invitation",
+            ),
+        ]
+
+        indexes = [
+            models.Index(
+                fields=["school", "status"],
+                name="invitation_school_status_idx",
+            ),
+            models.Index(
+                fields=["email", "status"],
+                name="invitation_email_status_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.email} - {self.school.name} "
+            f"({self.get_role_display()})"
+        )
+
+
 class SchoolMemberPermission(models.Model):
     """
     Stores custom permission overrides for individual
-    members of a school.
+    memberships within a school.
 
     is_granted=True grants the permission.
     is_granted=False explicitly denies the permission.
@@ -232,7 +330,7 @@ class SchoolMemberPermission(models.Model):
             models.UniqueConstraint(
                 fields=["membership", "permission"],
                 name="unique_member_custom_permission",
-            )
+            ),
         ]
 
         ordering = ["permission"]
@@ -257,4 +355,104 @@ class SchoolMemberPermission(models.Model):
         return (
             f"{self.membership.user.email} - "
             f"{self.permission} ({status})"
+        )
+
+
+class SchoolMembershipApplication(models.Model):
+
+    class RequestedRole(models.TextChoices):
+        PRINCIPAL = "principal", "Principal"
+        ACCOUNTANT = "accountant", "Accountant"
+        TEACHER = "teacher", "Teacher"
+        STAFF = "staff", "Staff"
+        PARENT = "parent", "Parent"
+        STUDENT = "student", "Student"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    school = models.ForeignKey(
+        School,
+        on_delete=models.CASCADE,
+        related_name="membership_applications",
+    )
+
+    applicant = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="school_membership_applications",
+    )
+
+    requested_role = models.CharField(
+        max_length=20,
+        choices=RequestedRole.choices,
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="school_applications_reviewed",
+    )
+
+    reviewed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    review_note = models.TextField(
+        blank=True,
+        default="",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "School Membership Application"
+        verbose_name_plural = "School Membership Applications"
+        ordering = ["-created_at"]
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "applicant", "requested_role"],
+                condition=Q(status="pending"),
+                name="unique_pending_school_application",
+            ),
+        ]
+
+        indexes = [
+            models.Index(
+                fields=["school", "status"],
+                name="application_school_status_idx",
+            ),
+            models.Index(
+                fields=["applicant", "status"],
+                name="application_user_status_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.applicant.email} - "
+            f"{self.school.name} "
+            f"({self.get_requested_role_display()})"
         )

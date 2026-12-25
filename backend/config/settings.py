@@ -54,6 +54,11 @@ INSTALLED_APPS = [
     "apps.students.apps.StudentsConfig",
     "apps.academics.apps.AcademicsConfig",
     "apps.staff.apps.StaffConfig",
+    "apps.timetables.apps.TimetablesConfig",
+    "apps.subscriptions.apps.SubscriptionsConfig",
+    "apps.platform_payments.apps.PlatformPaymentsConfig",
+    "apps.attendance.apps.AttendanceConfig",
+    "apps.school_calendar.apps.SchoolCalendarConfig",
 ]
 
 
@@ -255,6 +260,12 @@ CORS_ALLOWED_ORIGINS = [
 
 CORS_ALLOW_CREDENTIALS = True
 
+from corsheaders.defaults import default_headers
+
+CORS_ALLOW_HEADERS = (
+    *default_headers,
+    "x-school-role",
+)
 
 # --------------------------------------------------
 # CSRF CONFIGURATION
@@ -319,3 +330,18 @@ FRONTEND_URL = os.getenv(
     "FRONTEND_URL",
     "http://localhost:5173"
 )
+
+# --------------------------------------------------
+# PAYSTACK CONFIGURATION
+# --------------------------------------------------
+
+PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY", "").strip()
+
+PAYSTACK_PUBLIC_KEY = os.getenv("PAYSTACK_PUBLIC_KEY", "").strip()
+
+PAYSTACK_BASE_URL = os.getenv(
+    "PAYSTACK_BASE_URL",
+    "https://api.paystack.co",
+).rstrip("/")
+
+PAYSTACK_TIMEOUT = 30

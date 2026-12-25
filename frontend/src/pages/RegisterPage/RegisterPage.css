@@ -194,3 +194,40 @@
     height: 47px;
   }
 }
+
+.register-invitation-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  margin-bottom: 20px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e40af;
+}
+
+.register-invitation-notice > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.register-invitation-notice strong {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 5px;
+}
+
+.register-invitation-notice p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.register-field small {
+  display: block;
+  margin-top: 6px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}

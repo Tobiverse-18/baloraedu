@@ -1,15 +1,19 @@
 from django.urls import path
 
 from apps.staff.views import (
-    StaffDepartmentListCreateView,
+    ClassTeacherAssignmentDetailView,
+    ClassTeacherAssignmentListCreateView,
     StaffDepartmentDetailView,
-    StaffProfileListCreateView,
+    StaffDepartmentListCreateView,
     StaffProfileDetailView,
+    StaffProfileListCreateView,
+    SubjectTeacherAssignmentDetailView,
+    SubjectTeacherAssignmentListCreateView,
 )
 
 
 urlpatterns = [
-    # Staff departments
+    # Departments
     path(
         "departments/",
         StaffDepartmentListCreateView.as_view(),
@@ -31,5 +35,29 @@ urlpatterns = [
         "profiles/<uuid:staff_id>/",
         StaffProfileDetailView.as_view(),
         name="staff-profile-detail",
+    ),
+
+    # Class teacher assignments
+    path(
+        "class-teacher-assignments/",
+        ClassTeacherAssignmentListCreateView.as_view(),
+        name="class-teacher-assignment-list-create",
+    ),
+    path(
+        "class-teacher-assignments/<uuid:assignment_id>/",
+        ClassTeacherAssignmentDetailView.as_view(),
+        name="class-teacher-assignment-detail",
+    ),
+
+    # Subject teacher assignments
+    path(
+        "subject-teacher-assignments/",
+        SubjectTeacherAssignmentListCreateView.as_view(),
+        name="subject-teacher-assignment-list-create",
+    ),
+    path(
+        "subject-teacher-assignments/<uuid:assignment_id>/",
+        SubjectTeacherAssignmentDetailView.as_view(),
+        name="subject-teacher-assignment-detail",
     ),
 ]

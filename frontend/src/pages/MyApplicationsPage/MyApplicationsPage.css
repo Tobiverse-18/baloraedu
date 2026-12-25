@@ -1,0 +1,219 @@
+.my-applications-page {
+    min-height: 100vh;
+    padding: 48px 6%;
+    background: #f7f8fc;
+    color: #172033;
+}
+
+.applications-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 24px;
+    margin-bottom: 36px;
+}
+
+.applications-eyebrow {
+    color: #5267d9;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+}
+
+.applications-header h1 {
+    margin: 10px 0;
+    font-size: 32px;
+}
+
+.applications-header p {
+    color: #687386;
+    margin: 0;
+}
+
+.applications-count {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 28px;
+    background: #fff;
+    border: 1px solid #e8ebf2;
+    border-radius: 12px;
+}
+
+.applications-count strong {
+    font-size: 28px;
+    color: #5267d9;
+}
+
+.applications-count span {
+    color: #687386;
+    font-size: 12px;
+}
+
+.applications-list {
+    display: grid;
+    gap: 18px;
+}
+
+.application-card {
+    padding: 24px;
+    background: #fff;
+    border: 1px solid #e8ebf2;
+    border-radius: 12px;
+}
+
+.application-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+}
+
+.application-card h2 {
+    margin: 0 0 8px;
+    font-size: 19px;
+}
+
+.application-card-top p {
+    margin: 0;
+    color: #687386;
+    font-size: 14px;
+}
+
+.application-status {
+    padding: 7px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: capitalize;
+    white-space: nowrap;
+}
+
+.status-pending {
+    background: #fff4d8;
+    color: #956400;
+}
+
+.status-approved {
+    background: #e2f7eb;
+    color: #167443;
+}
+
+.status-rejected {
+    background: #ffe8e8;
+    color: #b42323;
+}
+
+.status-withdrawn {
+    background: #edf0f5;
+    color: #586477;
+}
+
+.application-details {
+    display: flex;
+    gap: 60px;
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid #edf0f5;
+}
+
+.application-details div {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.application-details span {
+    color: #8992a2;
+    font-size: 12px;
+}
+
+.application-details strong {
+    font-size: 14px;
+}
+
+.application-review-note {
+    margin-top: 20px;
+    padding: 14px;
+    background: #f7f8fc;
+    border-radius: 8px;
+}
+
+.application-review-note strong {
+    font-size: 13px;
+}
+
+.application-review-note p {
+    margin: 8px 0 0;
+    color: #687386;
+    font-size: 14px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.applications-empty {
+    padding: 70px 24px;
+    text-align: center;
+    background: #fff;
+    border: 1px solid #e8ebf2;
+    border-radius: 12px;
+}
+
+.empty-icon {
+    font-size: 38px;
+}
+
+.applications-empty h2 {
+    margin-bottom: 8px;
+}
+
+.applications-empty p {
+    max-width: 440px;
+    margin: auto;
+    color: #687386;
+    line-height: 1.6;
+}
+
+.applications-loading {
+    padding: 60px 20px;
+    text-align: center;
+    color: #687386;
+}
+
+.applications-error {
+    padding: 14px 18px;
+    margin-bottom: 20px;
+    background: #fff0f0;
+    border: 1px solid #f5cccc;
+    border-radius: 8px;
+    color: #a32323;
+}
+
+@media (max-width: 600px) {
+    .my-applications-page {
+        padding: 32px 18px;
+    }
+
+    .applications-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .applications-header h1 {
+        font-size: 26px;
+    }
+
+    .application-card {
+        padding: 18px;
+    }
+
+    .application-card-top {
+        flex-direction: column;
+    }
+
+    .application-details {
+        gap: 24px;
+        flex-wrap: wrap;
+    }
+}

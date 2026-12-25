@@ -68,6 +68,7 @@ class HasStudentPermissionTests(TestCase):
         request = SimpleNamespace(
             user=user,
             method=method,
+            headers={},
         )
 
         view = SimpleNamespace(

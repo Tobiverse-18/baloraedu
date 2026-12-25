@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
 import {
   ArrowRight,
   Building2,
@@ -11,7 +14,6 @@ import {
   LoaderCircle,
   LogOut,
   Mail,
-  MapPin,
   Plus,
   School,
   ShieldCheck,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '../../hooks/useAuth';
+import { useSchool } from '../../hooks/useSchool';
 import schoolService from '../../services/schoolService';
 
 import './SchoolSelectionPage.css';
@@ -61,6 +64,7 @@ const roleLabels = {
   principal: 'Principal',
   accountant: 'Accountant',
   teacher: 'Teacher',
+  staff: 'Staff',
   parent: 'Parent',
   student: 'Student',
 };
@@ -85,11 +89,16 @@ function getErrorMessage(error) {
 
 function SchoolSelectionPage() {
   const { user, logout } = useAuth();
+  const { selectSchool } = useSchool();
+  const navigate = useNavigate();
 
   const [schools, setSchools] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [formError, setFormError] = useState('');
+
+  const [roleSelection, setRoleSelection] = useState(null);
+  const [selectedRole, setSelectedRole] = useState('');
 
   const [showRegistration, setShowRegistration] = useState(false);
   const [registering, setRegistering] = useState(false);
@@ -98,6 +107,27 @@ function SchoolSelectionPage() {
 
   const [showAccountMenu, setShowAccountMenu] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const groupedSchools = useMemo(() => {
+    const groups = new Map();
+
+    schools.forEach((membership) => {
+      if (!membership.school?.id) return;
+
+      const schoolId = String(membership.school.id);
+
+      if (!groups.has(schoolId)) {
+        groups.set(schoolId, {
+          school: membership.school,
+          memberships: [],
+        });
+      }
+
+      groups.get(schoolId).memberships.push(membership);
+    });
+
+    return Array.from(groups.values());
+  }, [schools]);
 
   const loadSchools = useCallback(async () => {
     try {
@@ -121,6 +151,62 @@ function SchoolSelectionPage() {
   useEffect(() => {
     loadSchools();
   }, [loadSchools]);
+
+  const handleOpenSchool = (group) => {
+    const { school, memberships } = group;
+
+    if (
+      school.status === 'suspended' ||
+      school.status === 'archived'
+    ) {
+      return;
+    }
+
+    const activeMemberships = memberships.filter(
+      (membership) => membership.status === 'active'
+    );
+
+    if (!activeMemberships.length) {
+      return;
+    }
+
+    if (activeMemberships.length === 1) {
+      selectSchool(school.id, activeMemberships[0].role);
+      navigate(`/schools/${school.id}`);
+      return;
+    }
+
+    setRoleSelection({
+      school,
+      memberships: activeMemberships,
+    });
+
+    setSelectedRole(activeMemberships[0].role);
+  };
+
+  const handleConfirmRole = () => {
+    if (!roleSelection || !selectedRole) return;
+
+    const membership = roleSelection.memberships.find(
+      (item) => item.role === selectedRole
+    );
+
+    if (!membership) return;
+
+    const schoolId = roleSelection.school.id;
+
+    selectSchool(schoolId, membership.role);
+
+    setRoleSelection(null);
+    setSelectedRole('');
+
+    navigate(`/schools/${schoolId}`);
+  };
+
+  const handleCloseRoleSelection = () => {
+    setRoleSelection(null);
+    setSelectedRole('');
+  };
 
   const handleFormChange = (event) => {
     const { name, value } = event.target;
@@ -147,28 +233,28 @@ function SchoolSelectionPage() {
     let normalizedWebsite = formData.website.trim();
 
     if (normalizedWebsite) {
-    if (!/^https?:\/\//i.test(normalizedWebsite)) {
+      if (!/^https?:\/\//i.test(normalizedWebsite)) {
         normalizedWebsite = `https://${normalizedWebsite}`;
-    }
+      }
 
-    try {
+      try {
         const websiteUrl = new URL(normalizedWebsite);
 
         if (
-        !['http:', 'https:'].includes(websiteUrl.protocol) ||
-        !websiteUrl.hostname.includes('.') ||
-        !websiteUrl.hostname.split('.').every(Boolean)
+          !['http:', 'https:'].includes(websiteUrl.protocol) ||
+          !websiteUrl.hostname.includes('.') ||
+          !websiteUrl.hostname.split('.').every(Boolean)
         ) {
-        throw new Error('Invalid website');
+          throw new Error('Invalid website');
         }
 
         normalizedWebsite = websiteUrl.toString();
-    } catch {
+      } catch {
         setFormError(
-        'Enter a valid website address, e.g. www.graceacademy.com.'
+          'Enter a valid website address, e.g. www.graceacademy.com.'
         );
         return;
-    }
+      }
     }
 
     const schoolData = {
@@ -230,8 +316,7 @@ function SchoolSelectionPage() {
     <div className="school-selection-page">
       <header className="school-topbar">
         <div className="school-topbar-inner">
-            <img src={logo} alt="Balora Edu" />
-          
+          <img src={logo} alt="BaloraEdu" />
 
           <div className="school-account-area">
             <div className="school-account-info">
@@ -270,6 +355,17 @@ function SchoolSelectionPage() {
 
                   <button
                     type="button"
+                    onClick={() => {
+                      setShowAccountMenu(false);
+                      navigate('/my-applications');
+                    }}
+                  >
+                    <GraduationCap size={17} />
+                    My Applications
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleLogout}
                     disabled={loggingOut}
                   >
@@ -299,9 +395,7 @@ function SchoolSelectionPage() {
               YOUR EDUCATION WORKSPACE
             </div>
 
-            <h1>
-              Welcome back, {displayName}.
-            </h1>
+            <h1>Welcome back, {displayName}.</h1>
 
             <p>
               Select a school to continue or register a new school
@@ -343,10 +437,7 @@ function SchoolSelectionPage() {
               <CircleAlert size={19} />
               <span>{pageError}</span>
 
-              <button
-                type="button"
-                onClick={loadSchools}
-              >
+              <button type="button" onClick={loadSchools}>
                 Try again
               </button>
             </div>
@@ -360,7 +451,7 @@ function SchoolSelectionPage() {
               />
               <p>Loading your schools...</p>
             </div>
-          ) : schools.length === 0 ? (
+          ) : groupedSchools.length === 0 ? (
             <div className="school-empty-state">
               <div className="school-empty-icon">
                 <Building2 size={34} />
@@ -376,7 +467,10 @@ function SchoolSelectionPage() {
               <button
                 type="button"
                 className="school-empty-button"
-                onClick={() => setShowRegistration(true)}
+                onClick={() => {
+                  setShowRegistration(true);
+                  setFormError('');
+                }}
               >
                 <Plus size={18} />
                 Register your first school
@@ -384,8 +478,8 @@ function SchoolSelectionPage() {
             </div>
           ) : (
             <div className="school-card-grid">
-              {schools.map((membership) => {
-                const school = membership.school;
+              {groupedSchools.map((group) => {
+                const { school, memberships } = group;
 
                 const status =
                   schoolStatusConfig[school.status] ||
@@ -393,10 +487,18 @@ function SchoolSelectionPage() {
 
                 const StatusIcon = status.icon;
 
+                const activeMemberships = memberships.filter(
+                  (membership) => membership.status === 'active'
+                );
+
+                const canOpen =
+                  activeMemberships.length > 0 &&
+                  !['suspended', 'archived'].includes(school.status);
+
                 return (
                   <article
                     className="school-card"
-                    key={membership.id}
+                    key={school.id}
                   >
                     <div className="school-card-top">
                       <div className="school-card-icon">
@@ -414,10 +516,17 @@ function SchoolSelectionPage() {
                     <div className="school-card-details">
                       <h3>{school.name}</h3>
 
-                      <span className="school-card-role">
-                        {roleLabels[membership.role] ||
-                          membership.role}
-                      </span>
+                      <div className="school-card-roles">
+                        {memberships.map((membership) => (
+                          <span
+                            className="school-card-role"
+                            key={membership.id}
+                          >
+                            {roleLabels[membership.role] ||
+                              membership.role}
+                          </span>
+                        ))}
+                      </div>
 
                       {school.email && (
                         <div className="school-card-meta">
@@ -426,11 +535,11 @@ function SchoolSelectionPage() {
                         </div>
                       )}
 
-                      {membership.joined_at && (
+                      {memberships[0]?.joined_at && (
                         <div className="school-card-meta">
                           <CalendarDays size={15} />
                           <span>
-                            Joined {formatDate(membership.joined_at)}
+                            Joined {formatDate(memberships[0].joined_at)}
                           </span>
                         </div>
                       )}
@@ -438,9 +547,9 @@ function SchoolSelectionPage() {
 
                     <div className="school-card-footer">
                       <span>
-                        {membership.status === 'active'
-                          ? 'Membership active'
-                          : membership.status}
+                        {activeMemberships.length === 1
+                          ? '1 active role'
+                          : `${activeMemberships.length} active roles`}
                       </span>
 
                       <span className="school-card-reference">
@@ -477,14 +586,8 @@ function SchoolSelectionPage() {
                     <div className="school-card-action">
                       <button
                         type="button"
-                        disabled={
-                          school.status === 'suspended' ||
-                          school.status === 'archived'
-                        }
-                        onClick={() => {
-                          window.location.href =
-                            `/schools/${school.id}`;
-                        }}
+                        disabled={!canOpen}
+                        onClick={() => handleOpenSchool(group)}
                       >
                         {school.status === 'pending'
                           ? 'Continue setup'
@@ -515,11 +618,119 @@ function SchoolSelectionPage() {
         </section>
       </main>
 
+      {/* Role selection modal */}
+      {roleSelection && (
+        <div
+          className="school-modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              handleCloseRoleSelection();
+            }
+          }}
+        >
+          <section
+            className="school-role-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="school-role-title"
+          >
+            <div className="school-modal-header">
+              <div>
+                <span className="school-modal-eyebrow">
+                  WORKSPACE ACCESS
+                </span>
+
+                <h2 id="school-role-title">
+                  Choose your role
+                </h2>
+
+                <p>
+                  You have multiple roles at {roleSelection.school.name}.
+                  Select the role you want to use.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                className="school-modal-close"
+                onClick={handleCloseRoleSelection}
+                aria-label="Close role selection"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="school-role-options">
+              {roleSelection.memberships.map((membership) => (
+                <label
+                  className={`school-role-option ${
+                    selectedRole === membership.role
+                      ? 'school-role-option-selected'
+                      : ''
+                  }`}
+                  key={membership.id}
+                >
+                  <input
+                    type="radio"
+                    name="school-role"
+                    value={membership.role}
+                    checked={selectedRole === membership.role}
+                    onChange={() => setSelectedRole(membership.role)}
+                  />
+
+                  <span className="school-role-option-content">
+                    <strong>
+                      {roleLabels[membership.role] ||
+                        membership.role}
+                    </strong>
+
+                    <span>
+                      Access this workspace using this role.
+                    </span>
+                  </span>
+
+                  {selectedRole === membership.role && (
+                    <CheckCircle2
+                      size={19}
+                      className="school-role-check"
+                    />
+                  )}
+                </label>
+              ))}
+            </div>
+
+            <div className="school-modal-actions">
+              <button
+                type="button"
+                className="school-cancel-button"
+                onClick={handleCloseRoleSelection}
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                className="school-create-button"
+                onClick={handleConfirmRole}
+                disabled={!selectedRole}
+              >
+                Continue to workspace
+                <ArrowRight size={17} />
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* School registration modal */}
       {showRegistration && (
         <div
           className="school-modal-backdrop"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !registering) {
+            if (
+              event.target === event.currentTarget &&
+              !registering
+            ) {
               setShowRegistration(false);
               setFormError('');
             }

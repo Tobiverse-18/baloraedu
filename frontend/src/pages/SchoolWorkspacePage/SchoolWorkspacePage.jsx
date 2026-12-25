@@ -1,7 +1,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
+import DashboardPage from '../DashboardPage/DashboardPage';
 import {
   Activity,
+  ClipboardList,
   ArrowLeft,
   Bell,
   BookOpen,
@@ -19,6 +21,7 @@ import {
   ShieldCheck,
   Users,
   Wallet,
+  ClipboardCheck,
   X,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -44,6 +47,12 @@ const navigationItems = [
     description: 'Student records',
   },
   {
+    label: 'Class Enrollment',
+    icon: ClipboardList,
+    path: 'enrollments',
+    description: 'Student class enrollment',
+  },
+  {
     label: 'Parents',
     icon: Users,
     path: 'parents',
@@ -56,6 +65,11 @@ const navigationItems = [
     description: 'Teachers and staff',
   },
   {
+    label: 'Applications',
+    path: 'applications',
+    icon: ClipboardCheck,
+  },
+  {
     label: 'Academics',
     icon: BookOpen,
     path: 'academics',
@@ -66,6 +80,12 @@ const navigationItems = [
     icon: CalendarDays,
     path: 'timetable',
     description: 'School schedules',
+  },
+  {
+    label: 'Calendar',
+    icon: CalendarDays,
+    path: 'calendar',
+    description: 'Holidays, school events and instructional days',
   },
   {
     label: 'Attendance',
@@ -432,21 +452,26 @@ function SchoolWorkspacePage() {
           )}
 
           {schoolStatus === 'active' && (
-            <section className="workspace-welcome-banner">
-              <div className="workspace-banner-icon">
-                <GraduationCap size={29} />
-              </div>
+            <>
+              <section className="workspace-welcome-banner">
+                <div className="workspace-banner-icon">
+                  <GraduationCap size={29} />
+                </div>
 
-              <div>
-                <span>YOUR SCHOOL WORKSPACE</span>
-                <h2>Everything starts here.</h2>
-                <p>
-                  Manage your school's operations from one organised
-                  workspace.
-                </p>
-              </div>
-            </section>
+                <div>
+                  <span>YOUR SCHOOL WORKSPACE</span>
+                  <h2>Everything starts here.</h2>
+                  <p>
+                    Manage your school's operations from one organised
+                    workspace.
+                  </p>
+                </div>
+              </section>
+
+              <DashboardPage schoolId={schoolId} />
+            </>
           )}
+
 
           <section className="workspace-section">
             <div className="workspace-section-heading">

@@ -1,5 +1,7 @@
+
 import axios from 'axios';
 import tokenStorage from './tokenStorage';
+import schoolSelectionStorage from './schoolSelectionStorage';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL,
@@ -10,13 +12,33 @@ const api = axios.create({
   },
 });
 
-// Attach the access token to outgoing requests.
+// Attach authentication and school-role context.
 api.interceptors.request.use(
   (config) => {
     const accessToken = tokenStorage.getAccessToken();
 
     if (accessToken) {
       config.headers.Authorization = `Bearer ${accessToken}`;
+    }
+
+    const selectedSchoolId = schoolSelectionStorage.getSchoolId();
+    const selectedRole = schoolSelectionStorage.getRole();
+
+    // Only attach the role to requests for the selected school.
+    const requestUrl = config.url || '';
+    const schoolMatch = requestUrl.match(
+      /\/schools\/([^/?#]+)(?:\/|$)/
+    );
+
+    if (
+      selectedSchoolId &&
+      selectedRole &&
+      schoolMatch &&
+      schoolMatch[1] === String(selectedSchoolId)
+    ) {
+      config.headers['X-School-Role'] = selectedRole;
+    } else {
+      delete config.headers['X-School-Role'];
     }
 
     return config;
@@ -55,6 +77,7 @@ api.interceptors.response.use(
 
     if (!refreshToken) {
       tokenStorage.clearTokens();
+      schoolSelectionStorage.clearSelection();
       return Promise.reject(error);
     }
 
@@ -90,6 +113,7 @@ api.interceptors.response.use(
       return api(originalRequest);
     } catch (refreshError) {
       tokenStorage.clearTokens();
+      schoolSelectionStorage.clearSelection();
       return Promise.reject(refreshError);
     }
   }

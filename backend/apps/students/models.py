@@ -156,16 +156,17 @@ class Student(models.Model):
         if self.user_id and self.school_id:
             from apps.schools.models import SchoolMembership
 
-            membership = SchoolMembership.objects.filter(
-                school=self.school,
-                user=self.user,
+            membership_exists = SchoolMembership.objects.filter(
+                school_id=self.school_id,
+                user_id=self.user_id,
                 role=SchoolMembership.Role.STUDENT,
-            ).first()
+                status=SchoolMembership.Status.ACTIVE,
+            ).exists()
 
-            if membership is None:
+            if not membership_exists:
                 raise ValidationError({
                     "user": (
-                        "The linked account must have a student "
+                        "The linked account must have an active student "
                         "membership in this school."
                     )
                 })

@@ -1,19 +1,54 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+
+import { useEffect, useState } from 'react';
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom';
 import {
   ArrowRight,
   Eye,
   EyeOff,
   LoaderCircle,
+  Mail,
 } from 'lucide-react';
 
 import AuthLayout from '../../layouts/AuthLayout/AuthLayout';
+import { useAuth } from '../../hooks/useAuth';
+
 import authService from '../../services/authService';
+import applicationService from '../../services/applicationService';
+import invitationStorage from '../../services/invitationStorage';
+import schoolService from '../../services/schoolService';
 
 import './RegisterPage.css';
 
-function RegisterPage() {
+const APPLICATION_ROLES = [
+  { value: 'student', label: 'Student' },
+  { value: 'parent', label: 'Parent' },
+  { value: 'teacher', label: 'Teacher' },
+  { value: 'staff', label: 'Staff' },
+  { value: 'principal', label: 'Principal' },
+  { value: 'accountant', label: 'Accountant' },
+];
+
+function RegisterPage({ schoolMode = false }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { slug } = useParams();
+
+  const { login, isAuthenticated } = useAuth();
+
+  const hasPendingInvitation = Boolean(invitationStorage.getToken());
+
+  const [school, setSchool] = useState(null);
+  const [schoolLoading, setSchoolLoading] = useState(schoolMode);
+  const [schoolError, setSchoolError] = useState('');
+
+  const [selectedRole, setSelectedRole] = useState(
+    location.state?.requestedRole || ''
+  );
 
   const [formData, setFormData] = useState({
     first_name: '',
@@ -29,6 +64,80 @@ function RegisterPage() {
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState('');
+
+  useEffect(() => {
+    if (!schoolMode || !slug) return;
+
+    let mounted = true;
+
+    const loadSchool = async () => {
+      try {
+        setSchoolLoading(true);
+        setSchoolError('');
+
+        const data = await schoolService.getPublicSchool(slug);
+
+        if (mounted) {
+          setSchool(data);
+
+          if (!data.accepting_applications) {
+            setSchoolError(
+              'This school is currently not accepting membership applications.'
+            );
+          }
+        }
+      } catch {
+        if (mounted) {
+          setSchoolError(
+            'Unable to load this school. It may no longer be available.'
+          );
+        }
+      } finally {
+        if (mounted) {
+          setSchoolLoading(false);
+        }
+      }
+    };
+
+    loadSchool();
+
+    return () => {
+      mounted = false;
+    };
+  }, [schoolMode, slug]);
+
+  // Existing authenticated users should apply through the school profile,
+  // not attempt to create another account.
+  useEffect(() => {
+    if (
+      !schoolMode ||
+      schoolLoading ||
+      loading ||
+      !school ||
+      !isAuthenticated ||
+      recoveryMode
+    ) {
+      return;
+    }
+
+    navigate(`/school/${slug}`, {
+      replace: true,
+      state: {
+        requestedRole: selectedRole,
+      },
+    });
+  }, [
+    schoolMode,
+    schoolLoading,
+    loading,
+    school,
+    isAuthenticated,
+    recoveryMode,
+    navigate,
+    slug,
+    selectedRole,
+  ]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -82,6 +191,21 @@ function RegisterPage() {
       newErrors.terms = 'Please accept the terms to continue.';
     }
 
+    if (schoolMode) {
+      const validRole = APPLICATION_ROLES.some(
+        (role) => role.value === selectedRole
+      );
+
+      if (!validRole) {
+        newErrors.requested_role = 'Please select your role at this school.';
+      }
+
+      if (!school || !school.accepting_applications) {
+        newErrors.general =
+          'This school is not currently accepting applications.';
+      }
+    }
+
     setErrors(newErrors);
 
     return Object.keys(newErrors).length === 0;
@@ -92,28 +216,77 @@ function RegisterPage() {
 
     if (!validateForm()) return;
 
+    const registrationData = {
+      first_name: formData.first_name.trim(),
+      last_name: formData.last_name.trim(),
+      email: formData.email.trim().toLowerCase(),
+      phone_number: formData.phone_number.trim(),
+      password: formData.password,
+      password_confirmation: formData.password_confirmation,
+    };
+
+    let accountCreated = false;
+    let signedIn = false;
+
     try {
       setLoading(true);
+      setErrors({});
+      setRecoveryMode('');
 
-      await authService.register({
-        first_name: formData.first_name.trim(),
-        last_name: formData.last_name.trim(),
-        email: formData.email.trim().toLowerCase(),
-        phone_number: formData.phone_number.trim(),
-        password: formData.password,
-        password_confirmation: formData.password_confirmation,
-      });
+      await authService.register(registrationData);
+      accountCreated = true;
+
+      if (schoolMode) {
+        // Create the authenticated central BaloraEdu session.
+        await login({
+          email: registrationData.email,
+          password: formData.password,
+        });
+
+        signedIn = true;
+
+        // Submit a separate school membership application.
+        await applicationService.apply(school.id, {
+          requested_role: selectedRole,
+        });
+
+        navigate('/my-applications', {
+          replace: true,
+          state: {
+            message: `Your application to ${school.name} has been submitted successfully.`,
+          },
+        });
+
+        return;
+      }
 
       navigate('/login', {
         replace: true,
         state: {
-          message: 'Your account has been created successfully. You can now sign in.',
+          from: location.state?.from,
+          message: hasPendingInvitation
+            ? 'Your account has been created successfully. Sign in with the invited email address to accept your school invitation.'
+            : 'Your account has been created successfully. You can now sign in.',
         },
       });
     } catch (error) {
       const responseData = error.response?.data;
 
-      if (responseData && typeof responseData === 'object') {
+      if (schoolMode && accountCreated && !signedIn) {
+        setRecoveryMode('login');
+
+        setErrors({
+          general:
+            'Your account was created successfully, but automatic sign-in could not be completed. Please use the school sign-in page to continue.',
+        });
+      } else if (schoolMode && accountCreated && signedIn) {
+        setRecoveryMode('application');
+
+        setErrors({
+          general:
+            'Your account was created and you are signed in, but we could not submit your school application. Return to the school profile to retry.',
+        });
+      } else if (responseData && typeof responseData === 'object') {
         const backendErrors = {};
 
         Object.entries(responseData).forEach(([field, messages]) => {
@@ -124,7 +297,10 @@ function RegisterPage() {
 
         setErrors({
           ...backendErrors,
-          general: backendErrors.detail || backendErrors.non_field_errors || '',
+          general:
+            backendErrors.detail ||
+            backendErrors.non_field_errors ||
+            '',
         });
       } else {
         setErrors({
@@ -136,16 +312,136 @@ function RegisterPage() {
     }
   };
 
+  if (schoolMode && schoolLoading) {
+    return (
+      <div className="app-loading">
+        <LoaderCircle size={24} />
+        <p>Loading school registration...</p>
+      </div>
+    );
+  }
+
+  if (schoolMode && schoolError && !school) {
+    return (
+      <AuthLayout
+        title="School registration unavailable"
+        subtitle={schoolError}
+      >
+        <Link to="/" className="register-submit-button">
+          Return to BaloraEdu
+        </Link>
+      </AuthLayout>
+    );
+  }
+
+  const pageTitle = schoolMode
+    ? `Join ${school?.name || 'your school'}`
+    : 'Create your account';
+
+  const pageSubtitle = schoolMode
+    ? 'Create your BaloraEdu account and submit your membership application.'
+    : hasPendingInvitation
+      ? 'Create your BaloraEdu account to continue with your school invitation.'
+      : 'Join BaloraEdu and get started with a smarter school management experience.';
+
   return (
     <AuthLayout
-      title="Create your account"
-      subtitle="Join BaloraEdu and get started with a smarter school management experience."
+      title={pageTitle}
+      subtitle={pageSubtitle}
     >
       <form className="register-form" onSubmit={handleSubmit} noValidate>
+        {schoolMode && school && (
+          <div className="register-invitation-notice" role="status">
+            <Mail size={20} />
+
+            <div>
+              <strong>Applying to {school.name}</strong>
+              <p>
+                Creating an account does not automatically grant school access.
+                Your application must be reviewed by the school.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {!schoolMode && hasPendingInvitation && (
+          <div className="register-invitation-notice" role="status">
+            <Mail size={20} />
+
+            <div>
+              <strong>You've been invited to join a school</strong>
+              <p>
+                Register with the exact email address that received
+                your invitation. You'll sign in and accept the invitation
+                after creating your account.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {schoolMode && (
+          <div className="register-field">
+            <label htmlFor="register-requested-role">
+              Your role at this school
+            </label>
+
+            <select
+              id="register-requested-role"
+              value={selectedRole}
+              onChange={(event) => {
+                setSelectedRole(event.target.value);
+                setErrors((previous) => ({
+                  ...previous,
+                  requested_role: '',
+                  general: '',
+                }));
+              }}
+              disabled={loading}
+              required
+            >
+              <option value="">Select your role</option>
+
+              {APPLICATION_ROLES.map((role) => (
+                <option key={role.value} value={role.value}>
+                  {role.label}
+                </option>
+              ))}
+            </select>
+
+            {errors.requested_role && (
+              <span className="register-field-error">
+                {errors.requested_role}
+              </span>
+            )}
+          </div>
+        )}
+
         {errors.general && (
           <div className="register-error" role="alert">
             {errors.general}
           </div>
+        )}
+
+        {recoveryMode === 'login' && (
+          <Link
+            to={`/school/${slug}/login`}
+            state={{ requestedRole: selectedRole }}
+            className="register-submit-button"
+          >
+            Continue to school sign in
+            <ArrowRight size={18} />
+          </Link>
+        )}
+
+        {recoveryMode === 'application' && (
+          <Link
+            to={`/school/${slug}`}
+            state={{ requestedRole: selectedRole }}
+            className="register-submit-button"
+          >
+            Return to school profile
+            <ArrowRight size={18} />
+          </Link>
         )}
 
         <div className="register-name-grid">
@@ -159,11 +455,13 @@ function RegisterPage() {
               value={formData.first_name}
               onChange={handleChange}
               autoComplete="given-name"
-              disabled={loading}
+              disabled={loading || recoveryMode !== ''}
               required
             />
             {errors.first_name && (
-              <span className="register-field-error">{errors.first_name}</span>
+              <span className="register-field-error">
+                {errors.first_name}
+              </span>
             )}
           </div>
 
@@ -177,11 +475,13 @@ function RegisterPage() {
               value={formData.last_name}
               onChange={handleChange}
               autoComplete="family-name"
-              disabled={loading}
+              disabled={loading || recoveryMode !== ''}
               required
             />
             {errors.last_name && (
-              <span className="register-field-error">{errors.last_name}</span>
+              <span className="register-field-error">
+                {errors.last_name}
+              </span>
             )}
           </div>
         </div>
@@ -196,9 +496,17 @@ function RegisterPage() {
             value={formData.email}
             onChange={handleChange}
             autoComplete="email"
-            disabled={loading}
+            disabled={loading || recoveryMode !== ''}
             required
           />
+
+          {hasPendingInvitation && !schoolMode && (
+            <small>
+              This must match the email address where you received
+              the school invitation.
+            </small>
+          )}
+
           {errors.email && (
             <span className="register-field-error">{errors.email}</span>
           )}
@@ -214,11 +522,13 @@ function RegisterPage() {
             value={formData.phone_number}
             onChange={handleChange}
             autoComplete="tel"
-            disabled={loading}
+            disabled={loading || recoveryMode !== ''}
             required
           />
           {errors.phone_number && (
-            <span className="register-field-error">{errors.phone_number}</span>
+            <span className="register-field-error">
+              {errors.phone_number}
+            </span>
           )}
         </div>
 
@@ -234,7 +544,7 @@ function RegisterPage() {
               value={formData.password}
               onChange={handleChange}
               autoComplete="new-password"
-              disabled={loading}
+              disabled={loading || recoveryMode !== ''}
               required
             />
 
@@ -243,7 +553,7 @@ function RegisterPage() {
               className="register-password-toggle"
               onClick={() => setShowPassword((previous) => !previous)}
               aria-label={showPassword ? 'Hide password' : 'Show password'}
-              disabled={loading}
+              disabled={loading || recoveryMode !== ''}
             >
               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
@@ -255,7 +565,9 @@ function RegisterPage() {
         </div>
 
         <div className="register-field">
-          <label htmlFor="register-confirm-password">Confirm password</label>
+          <label htmlFor="register-confirm-password">
+            Confirm password
+          </label>
 
           <div className="register-password-wrapper">
             <input
@@ -266,7 +578,7 @@ function RegisterPage() {
               value={formData.password_confirmation}
               onChange={handleChange}
               autoComplete="new-password"
-              disabled={loading}
+              disabled={loading || recoveryMode !== ''}
               required
             />
 
@@ -274,10 +586,16 @@ function RegisterPage() {
               type="button"
               className="register-password-toggle"
               onClick={() => setShowConfirmation((previous) => !previous)}
-              aria-label={showConfirmation ? 'Hide password' : 'Show password'}
-              disabled={loading}
+              aria-label={
+                showConfirmation ? 'Hide password' : 'Show password'
+              }
+              disabled={loading || recoveryMode !== ''}
             >
-              {showConfirmation ? <EyeOff size={18} /> : <Eye size={18} />}
+              {showConfirmation ? (
+                <EyeOff size={18} />
+              ) : (
+                <Eye size={18} />
+              )}
             </button>
           </div>
 
@@ -300,7 +618,7 @@ function RegisterPage() {
                   terms: '',
                 }));
               }}
-              disabled={loading}
+              disabled={loading || recoveryMode !== ''}
             />
 
             <span>
@@ -316,25 +634,43 @@ function RegisterPage() {
         <button
           type="submit"
           className="register-submit-button"
-          disabled={loading}
+          disabled={
+            loading ||
+            recoveryMode !== '' ||
+            (schoolMode &&
+              (!school?.accepting_applications || Boolean(schoolError)))
+          }
         >
           {loading ? (
             <>
               <LoaderCircle size={19} className="register-spinner" />
-              Creating your account...
+              {schoolMode
+                ? 'Creating account and applying...'
+                : 'Creating your account...'}
             </>
           ) : (
             <>
-              Create account
+              {schoolMode ? 'Create account and apply' : 'Create account'}
               <ArrowRight size={18} />
             </>
           )}
         </button>
 
-        <div className="register-login-prompt">
-          Already have an account?
-          <Link to="/login">Sign in</Link>
-        </div>
+        {!recoveryMode && (
+          <div className="register-login-prompt">
+            Already have an account?
+
+            <Link
+              to={schoolMode ? `/school/${slug}/login` : '/login'}
+              state={{
+                from: location.state?.from,
+                requestedRole: selectedRole,
+              }}
+            >
+              Sign in
+            </Link>
+          </div>
+        )}
       </form>
     </AuthLayout>
   );

@@ -1,0 +1,643 @@
+
+.public-school-page {
+  min-height: 100vh;
+  background: #f7f9fc;
+  color: #172033;
+}
+
+.public-school-header {
+  min-height: 76px;
+  padding: 0 7%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  background: #ffffff;
+  border-bottom: 1px solid #e8edf4;
+}
+
+.public-school-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #155eef;
+  font-size: 21px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.public-school-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.public-school-login-link,
+.public-school-header-link {
+  border: none;
+  background: transparent;
+  color: #344054;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.public-school-register-button {
+  padding: 11px 19px;
+  border: none;
+  border-radius: 8px;
+  background: #155eef;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.public-school-register-button:hover,
+.public-school-apply-button:hover {
+  background: #0046c7;
+}
+
+.public-school-hero {
+  padding: 48px 7% 55px;
+  background: linear-gradient(125deg, #102b63, #155eef);
+  color: #ffffff;
+}
+
+.public-school-hero-content {
+  max-width: 1160px;
+  margin: 0 auto;
+}
+
+.public-school-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 38px;
+  color: #dce8ff;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.public-school-back-link:hover {
+  color: #ffffff;
+}
+
+.public-school-identity {
+  display: flex;
+  align-items: center;
+  gap: 25px;
+}
+
+.public-school-logo {
+  width: 112px;
+  height: 112px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 18px;
+  background: #ffffff;
+  color: #155eef;
+}
+
+.public-school-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 10px;
+}
+
+.public-school-heading {
+  max-width: 700px;
+}
+
+.public-school-eyebrow,
+.public-school-card-eyebrow {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+.public-school-eyebrow {
+  color: #b9d1ff;
+}
+
+.public-school-heading h1 {
+  margin: 0;
+  font-size: clamp(27px, 4vw, 42px);
+  line-height: 1.2;
+  font-weight: 800;
+}
+
+.public-school-heading > p {
+  max-width: 580px;
+  margin: 12px 0 17px;
+  color: #dce8ff;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.public-school-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 30px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.public-school-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a7f3d0;
+}
+
+.public-school-status-closed .public-school-status-dot {
+  background: #fca5a5;
+}
+
+.public-school-content {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 48px 25px 65px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  align-items: start;
+  gap: 40px;
+}
+
+.public-school-main {
+  min-width: 0;
+}
+
+.public-school-section-heading {
+  margin-bottom: 27px;
+}
+
+.public-school-section-heading > span {
+  color: #155eef;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.3px;
+}
+
+.public-school-section-heading h2 {
+  margin: 9px 0;
+  color: #172033;
+  font-size: 27px;
+  font-weight: 800;
+}
+
+.public-school-section-heading p {
+  max-width: 550px;
+  margin: 0;
+  color: #667085;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.public-school-information-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+
+.public-school-info-card {
+  min-width: 0;
+  min-height: 104px;
+  padding: 19px;
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  border: 1px solid #e8edf4;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.public-school-info-icon,
+.public-school-application-icon,
+.public-school-community-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: #edf4ff;
+  color: #155eef;
+}
+
+.public-school-info-icon {
+  width: 39px;
+  height: 39px;
+}
+
+.public-school-info-card > div:last-child {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.public-school-info-card span {
+  color: #667085;
+  font-size: 12px;
+}
+
+.public-school-info-card strong,
+.public-school-info-card a {
+  overflow-wrap: anywhere;
+  color: #172033;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.public-school-info-card a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #155eef;
+  text-decoration: none;
+}
+
+.public-school-info-card a:hover {
+  text-decoration: underline;
+}
+
+.public-school-community-card {
+  margin-top: 25px;
+  padding: 22px;
+  display: flex;
+  align-items: flex-start;
+  gap: 15px;
+  border: 1px solid #dce8ff;
+  border-radius: 12px;
+  background: #f0f5ff;
+}
+
+.public-school-community-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.public-school-community-card h3 {
+  margin: 2px 0 8px;
+  color: #172033;
+  font-size: 16px;
+}
+
+.public-school-community-card p {
+  margin: 0;
+  color: #53627b;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.public-school-application-card {
+  padding: 25px;
+  border: 1px solid #e5eaf2;
+  border-radius: 15px;
+  background: #ffffff;
+  box-shadow: 0 10px 35px rgba(16, 24, 40, 0.05);
+}
+
+.public-school-application-icon {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 19px;
+}
+
+.public-school-card-eyebrow {
+  color: #155eef;
+}
+
+.public-school-application-card h2 {
+  margin: 8px 0 10px;
+  color: #172033;
+  font-size: 23px;
+  line-height: 1.35;
+}
+
+.public-school-application-card > p {
+  margin: 0 0 23px;
+  color: #667085;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.public-school-application-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.public-school-application-form > label {
+  color: #344054;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.public-school-application-form select {
+  width: 100%;
+  min-height: 47px;
+  padding: 0 13px;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  outline: none;
+  background: #ffffff;
+  color: #172033;
+  font-size: 14px;
+}
+
+.public-school-application-form select:focus {
+  border-color: #155eef;
+  box-shadow: 0 0 0 3px rgba(21, 94, 239, 0.1);
+}
+
+.public-school-role-description {
+  margin: -3px 0 2px;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.public-school-apply-button {
+  min-height: 47px;
+  margin-top: 5px;
+  padding: 0 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: none;
+  border-radius: 8px;
+  background: #155eef;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.public-school-apply-button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.public-school-account-note {
+  margin: 5px 0 0;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.public-school-account-note button {
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  color: #155eef;
+  font-size: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.public-school-applications-link {
+  margin-top: 4px;
+  color: #155eef;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+}
+
+.public-school-applications-link:hover {
+  text-decoration: underline;
+}
+
+.public-school-application-error,
+.public-school-application-success,
+.public-school-closed-notice {
+  padding: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.public-school-application-error {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b42318;
+}
+
+.public-school-application-success {
+  border: 1px solid #a7f3d0;
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.public-school-closed-notice {
+  border: 1px solid #e4e7ec;
+  background: #f9fafb;
+  color: #475467;
+}
+
+.public-school-footer {
+  min-height: 70px;
+  padding: 18px 7%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  border-top: 1px solid #e8edf4;
+  background: #ffffff;
+  color: #667085;
+  font-size: 12px;
+}
+
+.public-school-state {
+  min-height: 100vh;
+  padding: 25px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f7f9fc;
+}
+
+.public-school-loading,
+.public-school-state-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.public-school-loading {
+  gap: 13px;
+  color: #667085;
+  font-size: 14px;
+}
+
+.public-school-spinner {
+  animation: public-school-spin 1s linear infinite;
+}
+
+.public-school-state-card {
+  max-width: 420px;
+  padding: 35px;
+  border: 1px solid #e8edf4;
+  border-radius: 15px;
+  background: #ffffff;
+}
+
+.public-school-state-icon {
+  width: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: #edf4ff;
+  color: #155eef;
+}
+
+.public-school-state-card h1 {
+  margin: 20px 0 8px;
+  font-size: 23px;
+}
+
+.public-school-state-card p {
+  margin: 0 0 20px;
+  color: #667085;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.public-school-primary-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #155eef;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+@keyframes public-school-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .public-school-content {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 25px;
+  }
+
+  .public-school-information-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .public-school-header {
+    min-height: 68px;
+    padding: 0 5%;
+  }
+
+  .public-school-header-actions {
+    gap: 12px;
+  }
+
+  .public-school-register-button {
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+
+  .public-school-hero {
+    padding: 32px 5% 38px;
+  }
+
+  .public-school-back-link {
+    margin-bottom: 27px;
+  }
+
+  .public-school-identity {
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .public-school-logo {
+    width: 76px;
+    height: 76px;
+    border-radius: 13px;
+  }
+
+  .public-school-logo svg {
+    width: 31px;
+  }
+
+  .public-school-heading h1 {
+    font-size: 26px;
+  }
+
+  .public-school-heading > p {
+    font-size: 13px;
+  }
+
+  .public-school-content {
+    padding: 35px 5% 45px;
+    grid-template-columns: 1fr;
+    gap: 30px;
+  }
+
+  .public-school-information-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .public-school-application-card {
+    padding: 22px;
+  }
+
+  .public-school-footer {
+    padding: 18px 5%;
+    flex-wrap: wrap;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 420px) {
+  .public-school-brand {
+    font-size: 18px;
+  }
+
+  .public-school-login-link {
+    font-size: 12px;
+  }
+
+  .public-school-register-button {
+    padding: 9px;
+  }
+
+  .public-school-identity {
+    flex-direction: column;
+  }
+
+  .public-school-heading h1 {
+    font-size: 25px;
+  }
+}

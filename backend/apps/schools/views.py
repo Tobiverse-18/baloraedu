@@ -1,9 +1,17 @@
 
+import hashlib
+import secrets
+from datetime import timedelta
+
+from django.conf import settings
+from django.core.mail import send_mail
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
 from rest_framework import generics, status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -11,25 +19,32 @@ from .models import (
     School,
     SchoolMembership,
     SchoolMemberPermission,
+    SchoolInvitation,
+    SchoolMembershipApplication,
 )
+
 from .permissions import (
     IsActiveSchoolMember,
     IsSchoolManagementMember,
     HasSchoolRole,
 )
+
 from .role_permissions import ROLE_PERMISSIONS
 from .permission_registry import SCHOOL_PERMISSION_CHOICES
+
 from .serializers import (
     SchoolRegistrationSerializer,
     SchoolMembershipSerializer,
     SchoolMemberPermissionWriteSerializer,
+    SchoolInvitationCreateSerializer,
+    SchoolInvitationAcceptSerializer,
+    SchoolMembershipApplicationCreateSerializer,
+    MySchoolMembershipApplicationSerializer,
+    PublicSchoolSerializer,
 )
-
-
 class SchoolRegistrationView(generics.CreateAPIView):
     serializer_class = SchoolRegistrationSerializer
     permission_classes = [IsAuthenticated]
-
 
 class UserSchoolMembershipListView(generics.ListAPIView):
     serializer_class = SchoolMembershipSerializer
@@ -73,20 +88,79 @@ class SchoolWorkspaceView(APIView):
         })
 
 
+class MySchoolPermissionsView(APIView):
+    """
+    Returns the authenticated user's effective permissions
+    for the selected membership in the requested school.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsActiveSchoolMember,
+    ]
+
+    def get(self, request, school_id):
+        membership = getattr(
+            request,
+            "school_membership",
+            None,
+        )
+
+        if (
+            membership is None
+            or str(membership.school_id) != str(school_id)
+        ):
+            return Response(
+                {
+                    "detail": "No active school membership was selected."
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        custom_permissions = {
+            item.permission: item
+            for item in membership.custom_permissions.all()
+        }
+
+        default_permissions = ROLE_PERMISSIONS.get(
+            membership.role,
+            set(),
+        )
+
+        permissions = []
+
+        for permission, label in SCHOOL_PERMISSION_CHOICES:
+            custom = custom_permissions.get(permission)
+            default_access = permission in default_permissions
+
+            if membership.role == SchoolMembership.Role.SCHOOL_OWNER:
+                effective_access = True
+            elif custom is not None:
+                effective_access = custom.is_granted
+            else:
+                effective_access = default_access
+
+            permissions.append({
+                "permission": permission,
+                "label": label,
+                "default_access": default_access,
+                "custom_override": (
+                    custom.is_granted if custom else None
+                ),
+                "effective_access": effective_access,
+            })
+
+        return Response({
+            "membership_id": str(membership.id),
+            "role": membership.role,
+            "permissions": permissions,
+        })
+
+
 class SchoolMemberPermissionListCreateView(APIView):
     """
     Lists, grants and denies custom permissions
     for a member of a specific school.
-
-    Pending schools:
-        Only school owners can manage permissions.
-
-    Active schools:
-        School owners and authorised school admins
-        can manage permissions.
-
-    Suspended and archived schools:
-        Access is blocked.
     """
 
     permission_classes = [IsAuthenticated, HasSchoolRole]
@@ -97,16 +171,21 @@ class SchoolMemberPermissionListCreateView(APIView):
     )
 
     def get_actor_membership(self):
-        return get_object_or_404(
-            SchoolMembership.objects.select_related("school"),
-            school_id=self.kwargs["school_id"],
-            user=self.request.user,
-            status=SchoolMembership.Status.ACTIVE,
-            school__status__in=[
-                School.Status.PENDING,
-                School.Status.ACTIVE,
-            ],
+        membership = getattr(
+            self.request,
+            "school_membership",
+            None,
         )
+
+        if (
+            membership is None
+            or str(membership.school_id) != str(self.kwargs["school_id"])
+        ):
+            raise PermissionDenied(
+                "No valid school membership was selected."
+            )
+
+        return membership
 
     def get_target_membership(self):
         return get_object_or_404(
@@ -119,7 +198,6 @@ class SchoolMemberPermissionListCreateView(APIView):
         )
 
     def get(self, request, school_id, membership_id):
-
         actor_membership = self.get_actor_membership()
         target_membership = self.get_target_membership()
 
@@ -136,12 +214,8 @@ class SchoolMemberPermissionListCreateView(APIView):
         permissions = []
 
         for permission, label in SCHOOL_PERMISSION_CHOICES:
-
             custom = custom_permissions.get(permission)
-
-            default_access = (
-                permission in default_permissions
-            )
+            default_access = permission in default_permissions
 
             if target_membership.role == SchoolMembership.Role.SCHOOL_OWNER:
                 effective_access = True
@@ -168,7 +242,6 @@ class SchoolMemberPermissionListCreateView(APIView):
         })
 
     def post(self, request, school_id, membership_id):
-
         actor_membership = self.get_actor_membership()
         target_membership = self.get_target_membership()
 
@@ -184,7 +257,6 @@ class SchoolMemberPermissionListCreateView(APIView):
         serializer.is_valid(raise_exception=True)
 
         with transaction.atomic():
-
             permission_record, created = (
                 SchoolMemberPermission.objects.update_or_create(
                     membership=target_membership,
@@ -218,9 +290,6 @@ class SchoolMemberPermissionDetailView(APIView):
     """
     Removes a custom permission override,
     restoring the member's default role access.
-
-    Only authorised school management members can
-    remove permission overrides.
     """
 
     permission_classes = [IsAuthenticated, HasSchoolRole]
@@ -231,17 +300,19 @@ class SchoolMemberPermissionDetailView(APIView):
     )
 
     def delete(self, request, school_id, membership_id, permission):
-
-        actor_membership = get_object_or_404(
-            SchoolMembership.objects.select_related("school"),
-            school_id=school_id,
-            user=request.user,
-            status=SchoolMembership.Status.ACTIVE,
-            school__status__in=[
-                School.Status.PENDING,
-                School.Status.ACTIVE,
-            ],
+        actor_membership = getattr(
+            request,
+            "school_membership",
+            None,
         )
+
+        if (
+            actor_membership is None
+            or str(actor_membership.school_id) != str(school_id)
+        ):
+            raise PermissionDenied(
+                "No valid school membership was selected."
+            )
 
         target_membership = get_object_or_404(
             SchoolMembership,
@@ -278,5 +349,729 @@ class SchoolMemberPermissionDetailView(APIView):
                     "The member's default role permission now applies."
                 )
             },
+            status=status.HTTP_200_OK,
+        )
+
+
+class SchoolInvitationListCreateView(APIView):
+    """
+    Creates and lists invitations for a school.
+
+    Only School Owners and School Admins can manage invitations.
+    """
+
+    permission_classes = [IsAuthenticated, HasSchoolRole]
+
+    required_school_roles = (
+        SchoolMembership.Role.SCHOOL_OWNER,
+        SchoolMembership.Role.SCHOOL_ADMIN,
+    )
+
+    def get_actor_membership(self):
+        membership = getattr(
+            self.request,
+            "school_membership",
+            None,
+        )
+
+        if (
+            membership is None
+            or str(membership.school_id) != str(self.kwargs["school_id"])
+        ):
+            raise PermissionDenied(
+                "No valid school membership was selected."
+            )
+
+        return membership
+
+    def get(self, request, school_id):
+        self.get_actor_membership()
+
+        invitations = (
+            SchoolInvitation.objects
+            .filter(school_id=school_id)
+            .select_related("invited_by")
+            .order_by("-created_at")
+        )
+
+        now = timezone.now()
+
+        invitations.filter(
+            status=SchoolInvitation.Status.PENDING,
+            expires_at__lte=now,
+        ).update(
+            status=SchoolInvitation.Status.EXPIRED
+        )
+
+        return Response([
+            {
+                "id": str(invitation.id),
+                "email": invitation.email,
+                "role": invitation.role,
+                "status": invitation.status,
+                "invited_by": (
+                    invitation.invited_by.email
+                    if invitation.invited_by else None
+                ),
+                "created_at": invitation.created_at,
+                "expires_at": invitation.expires_at,
+                "accepted_at": invitation.accepted_at,
+            }
+            for invitation in invitations
+        ])
+
+    def post(self, request, school_id):
+        actor_membership = self.get_actor_membership()
+
+        raw_token = secrets.token_urlsafe(48)
+        token_hash = hashlib.sha256(
+            raw_token.encode("utf-8")
+        ).hexdigest()
+
+        now = timezone.now()
+
+        serializer = SchoolInvitationCreateSerializer(
+            data=request.data,
+            context={
+                "request": request,
+                "actor_membership": actor_membership,
+            },
+        )
+
+        with transaction.atomic():
+            SchoolInvitation.objects.filter(
+                school_id=school_id,
+                status=SchoolInvitation.Status.PENDING,
+                expires_at__lte=now,
+            ).update(
+                status=SchoolInvitation.Status.EXPIRED
+            )
+
+            serializer.is_valid(raise_exception=True)
+
+            invitation = SchoolInvitation.objects.create(
+                school_id=school_id,
+                email=serializer.validated_data["email"],
+                role=serializer.validated_data["role"],
+                invited_by=request.user,
+                token_hash=token_hash,
+                expires_at=now + timedelta(days=7),
+            )
+
+            invitation_url = (
+                f"{settings.FRONTEND_URL.rstrip('/')}"
+                f"/accept-invitation?token={raw_token}"
+            )
+
+            message = (
+                f"Hello,\n\n"
+                f"You have been invited to join "
+                f"{invitation.school.name} on BaloraEdu.\n\n"
+                f"Assigned role: {invitation.get_role_display()}\n\n"
+                f"Accept your invitation using this link:\n"
+                f"{invitation_url}\n\n"
+                f"This invitation expires in 7 days.\n\n"
+                f"If you were not expecting this invitation, "
+                f"you can safely ignore this email.\n\n"
+                f"The BaloraEdu Team"
+            )
+
+            try:
+                send_mail(
+                    subject=f"Invitation to join {invitation.school.name}",
+                    message=message,
+                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    recipient_list=[invitation.email],
+                    fail_silently=False,
+                )
+            except Exception:
+                invitation.delete()
+
+                return Response(
+                    {
+                        "detail": (
+                            "The invitation email could not be sent. "
+                            "Please try again later."
+                        )
+                    },
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+
+        return Response(
+            {
+                "message": "Invitation sent successfully.",
+                "invitation": {
+                    "id": str(invitation.id),
+                    "email": invitation.email,
+                    "role": invitation.role,
+                    "status": invitation.status,
+                    "expires_at": invitation.expires_at,
+                },
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class SchoolInvitationRevokeView(APIView):
+    permission_classes = [IsAuthenticated, HasSchoolRole]
+
+    required_school_roles = (
+        SchoolMembership.Role.SCHOOL_OWNER,
+        SchoolMembership.Role.SCHOOL_ADMIN,
+    )
+
+    def delete(self, request, school_id, invitation_id):
+        invitation = get_object_or_404(
+            SchoolInvitation,
+            id=invitation_id,
+            school_id=school_id,
+            status=SchoolInvitation.Status.PENDING,
+        )
+
+        if invitation.expires_at <= timezone.now():
+            invitation.status = SchoolInvitation.Status.EXPIRED
+        else:
+            invitation.status = SchoolInvitation.Status.REVOKED
+
+        invitation.save(
+            update_fields=["status", "updated_at"]
+        )
+
+        return Response(
+            {"message": "Invitation revoked successfully."},
+            status=status.HTTP_200_OK,
+        )
+
+
+class AcceptSchoolInvitationView(APIView):
+    """
+    Accepts an invitation for the authenticated account.
+
+    The invitation determines the school and role.
+    The client cannot supply either value.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = SchoolInvitationAcceptSerializer(
+            data=request.data
+        )
+        serializer.is_valid(raise_exception=True)
+
+        raw_token = serializer.validated_data["token"]
+
+        token_hash = hashlib.sha256(
+            raw_token.encode("utf-8")
+        ).hexdigest()
+
+        with transaction.atomic():
+            invitation = (
+                SchoolInvitation.objects
+                .select_for_update()
+                .select_related("school")
+                .filter(token_hash=token_hash)
+                .first()
+            )
+
+            if invitation is None:
+                return Response(
+                    {"detail": "This invitation is invalid or expired."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if invitation.status != SchoolInvitation.Status.PENDING:
+                return Response(
+                    {"detail": "This invitation is no longer available."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if invitation.expires_at <= timezone.now():
+                invitation.status = SchoolInvitation.Status.EXPIRED
+                invitation.save(
+                    update_fields=["status", "updated_at"]
+                )
+
+                return Response(
+                    {"detail": "This invitation has expired."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if (
+                request.user.email.strip().lower()
+                != invitation.email.strip().lower()
+            ):
+                return Response(
+                    {
+                        "detail": (
+                            "This invitation was sent to a different "
+                            "email address. Sign in using the invited "
+                            "account."
+                        )
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            if (
+                not request.user.is_active
+                or invitation.school.status != School.Status.ACTIVE
+            ):
+                return Response(
+                    {
+                        "detail": (
+                            "This account or school cannot accept "
+                            "the invitation at this time."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            membership, created = SchoolMembership.objects.get_or_create(
+                school=invitation.school,
+                user=request.user,
+                role=invitation.role,
+                defaults={
+                    "status": SchoolMembership.Status.ACTIVE,
+                    "invited_by": invitation.invited_by,
+                    "invited_at": invitation.created_at,
+                    "joined_at": timezone.now(),
+                },
+            )
+
+            if not created:
+                if membership.status == SchoolMembership.Status.SUSPENDED:
+                    return Response(
+                        {
+                            "detail": (
+                                "Your membership is suspended. "
+                                "Contact the school administrator."
+                            )
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+
+                if membership.status == SchoolMembership.Status.REVOKED:
+                    membership.status = SchoolMembership.Status.ACTIVE
+                    membership.invited_by = invitation.invited_by
+                    membership.joined_at = timezone.now()
+                    membership.save(
+                        update_fields=[
+                            "status",
+                            "invited_by",
+                            "joined_at",
+                            "updated_at",
+                        ]
+                    )
+
+                elif membership.status == SchoolMembership.Status.INVITED:
+                    membership.status = SchoolMembership.Status.ACTIVE
+                    membership.joined_at = timezone.now()
+                    membership.save(
+                        update_fields=[
+                            "status",
+                            "joined_at",
+                            "updated_at",
+                        ]
+                    )
+
+            invitation.status = SchoolInvitation.Status.ACCEPTED
+            invitation.accepted_at = timezone.now()
+            invitation.save(
+                update_fields=[
+                    "status",
+                    "accepted_at",
+                    "updated_at",
+                ]
+            )
+
+        return Response(
+            {
+                "message": "Invitation accepted successfully.",
+                "school": {
+                    "id": str(invitation.school_id),
+                    "name": invitation.school.name,
+                },
+                "membership": {
+                    "id": str(membership.id),
+                    "role": membership.role,
+                    "status": membership.status,
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class SchoolMembershipApplicationCreateView(APIView):
+    """
+    Allows an authenticated user to apply for a role
+    in an active school.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, school_id):
+        school = get_object_or_404(
+            School,
+            id=school_id,
+            status=School.Status.ACTIVE,
+        )
+
+        serializer = SchoolMembershipApplicationCreateSerializer(
+            data=request.data,
+            context={
+                "request": request,
+                "school": school,
+            },
+        )
+
+        serializer.is_valid(raise_exception=True)
+
+        application = serializer.save(
+            school=school,
+            applicant=request.user,
+        )
+
+        return Response(
+            {
+                "message": "Your application has been submitted.",
+                "application": {
+                    "id": str(application.id),
+                    "requested_role": application.requested_role,
+                    "status": application.status,
+                    "created_at": application.created_at,
+                },
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class SchoolMembershipApplicationManagementView(APIView):
+    """
+    Allows authorised school owners and admins to
+    list, approve and reject membership applications.
+    """
+
+    permission_classes = [IsAuthenticated, HasSchoolRole]
+
+    required_school_roles = (
+        SchoolMembership.Role.SCHOOL_OWNER,
+        SchoolMembership.Role.SCHOOL_ADMIN,
+    )
+
+    def get(self, request, school_id):
+        applications = (
+            SchoolMembershipApplication.objects
+            .filter(school_id=school_id)
+            .select_related("applicant", "reviewed_by")
+            .order_by("-created_at")
+        )
+
+        return Response([
+            {
+                "id": str(application.id),
+                "applicant": {
+                    "id": str(application.applicant_id),
+                    "email": application.applicant.email,
+                    "first_name": application.applicant.first_name,
+                    "last_name": application.applicant.last_name,
+                },
+                "requested_role": application.requested_role,
+                "status": application.status,
+                "review_note": application.review_note,
+                "reviewed_by": (
+                    application.reviewed_by.email
+                    if application.reviewed_by else None
+                ),
+                "reviewed_at": application.reviewed_at,
+                "created_at": application.created_at,
+            }
+            for application in applications
+        ])
+
+    def post(self, request, school_id):
+        decision = request.data.get("decision")
+        application_id = request.data.get("application_id")
+        review_note = request.data.get("review_note", "")
+
+        if decision not in ("approve", "reject"):
+            return Response(
+                {"detail": "Decision must be 'approve' or 'reject'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not application_id:
+            return Response(
+                {"detail": "Application ID is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not isinstance(review_note, str):
+            return Response(
+                {"detail": "Review note must be text."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if len(review_note) > 2000:
+            return Response(
+                {"detail": "Review note cannot exceed 2000 characters."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            application = get_object_or_404(
+                SchoolMembershipApplication.objects
+                .select_for_update()
+                .select_related("school", "applicant"),
+                id=application_id,
+                school_id=school_id,
+            )
+
+            if application.status != SchoolMembershipApplication.Status.PENDING:
+                return Response(
+                    {"detail": "This application has already been reviewed."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if application.school.status != School.Status.ACTIVE:
+                return Response(
+                    {"detail": "This school cannot process applications."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            membership = None
+            staff_profile = None
+
+            if decision == "approve":
+                if not application.applicant.is_active:
+                    return Response(
+                        {"detail": "This applicant's account is inactive."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                existing_membership = SchoolMembership.objects.filter(
+                    school=application.school,
+                    user=application.applicant,
+                    role=application.requested_role,
+                ).first()
+
+                if existing_membership:
+                    return Response(
+                        {
+                            "detail": (
+                                "A membership already exists for this "
+                                "applicant and role. Resolve it before "
+                                "approving this application."
+                            )
+                        },
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                pending_invitation = SchoolInvitation.objects.filter(
+                    school=application.school,
+                    email__iexact=application.applicant.email.strip(),
+                    role=application.requested_role,
+                    status=SchoolInvitation.Status.PENDING,
+                    expires_at__gt=timezone.now(),
+                ).exists()
+
+                if pending_invitation:
+                    return Response(
+                        {
+                            "detail": (
+                                "This applicant has a pending invitation "
+                                "for the requested role. Resolve the "
+                                "invitation before approving."
+                            )
+                        },
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                # Employee roles require a StaffProfile.
+                employee_roles = (
+                    SchoolMembership.Role.TEACHER,
+                    SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.ACCOUNTANT,
+                    SchoolMembership.Role.STAFF,
+                )
+
+                if application.requested_role in employee_roles:
+                    # Import locally to avoid unnecessary model import
+                    # dependencies between the schools and staff apps.
+                    from apps.staff.models import StaffProfile
+
+                    staff_profile = StaffProfile.objects.filter(
+                        school=application.school,
+                        user=application.applicant,
+                    ).first()
+
+                    # Validate names before creating the membership.
+                    if staff_profile is None:
+                        if (
+                            not application.applicant.first_name.strip()
+                            or not application.applicant.last_name.strip()
+                        ):
+                            return Response(
+                                {
+                                    "detail": (
+                                        "The applicant must have a first "
+                                        "name and last name on their "
+                                        "BaloraEdu account before "
+                                        "approval."
+                                    )
+                                },
+                                status=status.HTTP_400_BAD_REQUEST,
+                            )
+
+                # Create the active school membership first.
+                membership = SchoolMembership.objects.create(
+                    school=application.school,
+                    user=application.applicant,
+                    role=application.requested_role,
+                    status=SchoolMembership.Status.ACTIVE,
+                    invited_by=None,
+                    joined_at=timezone.now(),
+                )
+
+                # Automatically create the employee profile if needed.
+                if (
+                    application.requested_role in employee_roles
+                    and staff_profile is None
+                ):
+                    staff_type = (
+                        StaffProfile.StaffType.TEACHING
+                        if application.requested_role
+                        == SchoolMembership.Role.TEACHER
+                        else StaffProfile.StaffType.NON_TEACHING
+                    )
+
+                    job_titles = {
+                        SchoolMembership.Role.TEACHER: "Teacher",
+                        SchoolMembership.Role.PRINCIPAL: "Principal",
+                        SchoolMembership.Role.ACCOUNTANT: "Accountant",
+                        SchoolMembership.Role.STAFF: "Staff",
+                    }
+
+                    # Generate a unique staff number within this school.
+                    while True:
+                        staff_number = (
+                            f"STF-{secrets.token_hex(5).upper()}"
+                        )
+
+                        if not StaffProfile.objects.filter(
+                            school=application.school,
+                            staff_number__iexact=staff_number,
+                        ).exists():
+                            break
+
+                    staff_profile = StaffProfile.objects.create(
+                        school=application.school,
+                        staff_number=staff_number,
+                        first_name=application.applicant.first_name.strip(),
+                        last_name=application.applicant.last_name.strip(),
+                        email=application.applicant.email.strip(),
+                        staff_type=staff_type,
+                        job_title=job_titles[application.requested_role],
+                        user=application.applicant,
+                    )
+
+                application.status = (
+                    SchoolMembershipApplication.Status.APPROVED
+                )
+
+            else:
+                application.status = (
+                    SchoolMembershipApplication.Status.REJECTED
+                )
+
+            application.reviewed_by = request.user
+            application.reviewed_at = timezone.now()
+            application.review_note = review_note.strip()
+
+            application.save(
+                update_fields=[
+                    "status",
+                    "reviewed_by",
+                    "reviewed_at",
+                    "review_note",
+                    "updated_at",
+                ]
+            )
+
+        return Response(
+            {
+                "message": (
+                    "Application approved successfully."
+                    if decision == "approve"
+                    else "Application rejected successfully."
+                ),
+                "application": {
+                    "id": str(application.id),
+                    "status": application.status,
+                    "requested_role": application.requested_role,
+                },
+                "membership": (
+                    {
+                        "id": str(membership.id),
+                        "role": membership.role,
+                        "status": membership.status,
+                    }
+                    if membership else None
+                ),
+
+                "staff_profile": (
+                    {
+                        "id": str(staff_profile.id),
+                        "staff_number": staff_profile.staff_number,
+                        "job_title": staff_profile.job_title,
+                    }
+                    if staff_profile else None
+                ),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class MySchoolMembershipApplicationListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        applications = (
+            SchoolMembershipApplication.objects
+            .filter(applicant=request.user)
+            .select_related("school")
+            .order_by("-created_at")
+        )
+
+        serializer = MySchoolMembershipApplicationSerializer(
+            applications,
+            many=True,
+        )
+
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class PublicSchoolDetailView(APIView):
+    """
+    Public endpoint for retrieving an active school's
+    basic information using its slug.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, slug):
+        school = get_object_or_404(
+            School.objects.filter(
+                status=School.Status.ACTIVE,
+            ),
+            slug=slug,
+        )
+
+        serializer = PublicSchoolSerializer(
+            school,
+            context={"request": request},
+        )
+
+        return Response(
+            serializer.data,
             status=status.HTTP_200_OK,
         )

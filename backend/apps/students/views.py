@@ -1,107 +1,77 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError
 from django.shortcuts import get_object_or_404
 
-from rest_framework import generics, serializers
+from rest_framework import generics
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 
 from apps.schools.models import School, SchoolMembership
-
-from .models import Student
-from .permissions import HasStudentPermission
-from .serializers import StudentSerializer
-
-
-class AccountantStudentSerializer(serializers.ModelSerializer):
-    """
-    Accountants can identify students for financial and administrative
-    purposes, but cannot access private student information.
-    """
-
-    full_name = serializers.CharField(read_only=True)
-
-    class Meta:
-        model = Student
-        fields = [
-            "id",
-            "admission_number",
-            "first_name",
-            "last_name",
-            "full_name",
-            "status",
-        ]
-        read_only_fields = fields
-
-
-class StudentPortalSerializer(serializers.ModelSerializer):
-    """
-    Limited student information for parent and student portal access.
-    """
-
-    full_name = serializers.CharField(read_only=True)
-
-    class Meta:
-        model = Student
-        fields = [
-            "id",
-            "admission_number",
-            "first_name",
-            "middle_name",
-            "last_name",
-            "full_name",
-            "date_of_birth",
-            "gender",
-            "status",
-            "admission_date",
-        ]
-        read_only_fields = fields
+from apps.students.models import Student, StudentEnrollment
+from apps.students.permissions import HasStudentPermission
+from apps.students.serializers import (
+    StudentSerializer,
+    StudentEnrollmentSerializer,
+)
 
 
 class StudentSchoolQuerysetMixin:
     """
-    Shared school-scoping and membership logic for student API views.
+    Provides school and membership access for student-related views.
+    Ensures that queries remain within the active school.
     """
 
     def get_school(self):
-        if not hasattr(self, "_student_school"):
-            self._student_school = get_object_or_404(
+        if not hasattr(self, "_school"):
+            self._school = get_object_or_404(
                 School,
                 id=self.kwargs["school_id"],
                 status=School.Status.ACTIVE,
             )
 
-        return self._student_school
+        return self._school
 
     def get_membership(self):
-        if not hasattr(self, "_student_membership"):
-            self._student_membership = get_object_or_404(
-                SchoolMembership.objects.select_related("school"),
-                school=self.get_school(),
-                user=self.request.user,
-                status=SchoolMembership.Status.ACTIVE,
+        if not hasattr(self, "_membership"):
+            membership = getattr(
+                self.request,
+                "school_membership",
+                None,
             )
 
-        return self._student_membership
+            school = self.get_school()
+
+            if (
+                membership is None
+                or membership.school_id != school.id
+                or membership.user_id != self.request.user.id
+                or membership.status != SchoolMembership.Status.ACTIVE
+            ):
+                raise PermissionDenied(
+                    "You do not have an active selected membership in this school."
+                )
+
+            self._membership = membership
+
+        return self._membership
 
     def get_student_queryset(self):
-        school = self.get_school()
-        membership = self.get_membership()
-
         queryset = Student.objects.filter(
-            school=school,
-        ).select_related(
-            "school",
-            "user",
+            school=self.get_school()
         )
 
-        if membership.role == SchoolMembership.Role.PARENT:
-            return queryset.filter(
+        membership = self.get_membership()
+
+        if membership.role == SchoolMembership.Role.STUDENT:
+            queryset = queryset.filter(
+                user=self.request.user
+            )
+
+        elif membership.role == SchoolMembership.Role.PARENT:
+            queryset = queryset.filter(
                 guardian_links__guardian__user=self.request.user,
                 guardian_links__guardian__is_active=True,
             ).distinct()
-
-        if membership.role == SchoolMembership.Role.STUDENT:
-            return queryset.filter(
-                user=self.request.user,
-            )
 
         return queryset
 
@@ -110,35 +80,15 @@ class StudentListCreateView(
     StudentSchoolQuerysetMixin,
     generics.ListCreateAPIView,
 ):
-    """
-    GET: List students accessible to the current school member.
-    POST: Register a student, if the member has permission.
-    """
-
     permission_classes = [
         IsAuthenticated,
         HasStudentPermission,
     ]
 
+    serializer_class = StudentSerializer
+
     def get_queryset(self):
         return self.get_student_queryset()
-
-    def get_serializer_class(self):
-        membership = self.get_membership()
-
-        if self.request.method == "POST":
-            return StudentSerializer
-
-        if membership.role == SchoolMembership.Role.ACCOUNTANT:
-            return AccountantStudentSerializer
-
-        if membership.role in (
-            SchoolMembership.Role.PARENT,
-            SchoolMembership.Role.STUDENT,
-        ):
-            return StudentPortalSerializer
-
-        return StudentSerializer
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -147,7 +97,7 @@ class StudentListCreateView(
 
     def perform_create(self, serializer):
         serializer.save(
-            school=self.get_school(),
+            school=self.get_school()
         )
 
 
@@ -155,17 +105,12 @@ class StudentDetailView(
     StudentSchoolQuerysetMixin,
     generics.RetrieveUpdateAPIView,
 ):
-    """
-    GET: Retrieve a student within the requested school.
-    PUT/PATCH: Update a student when the member has permission.
-
-    DELETE is intentionally not implemented.
-    """
-
     permission_classes = [
         IsAuthenticated,
         HasStudentPermission,
     ]
+
+    serializer_class = StudentSerializer
 
     lookup_field = "id"
     lookup_url_kwarg = "student_id"
@@ -173,24 +118,144 @@ class StudentDetailView(
     def get_queryset(self):
         return self.get_student_queryset()
 
-    def get_serializer_class(self):
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["school"] = self.get_school()
+        return context
+
+
+class StudentEnrollmentListCreateView(
+    StudentSchoolQuerysetMixin,
+    generics.ListCreateAPIView,
+):
+    permission_classes = [
+        IsAuthenticated,
+        HasStudentPermission,
+    ]
+
+    serializer_class = StudentEnrollmentSerializer
+
+    def get_queryset(self):
+        queryset = StudentEnrollment.objects.filter(
+            school=self.get_school()
+        ).select_related(
+            "student",
+            "session",
+            "school_class",
+            "school_class__class_level",
+        )
+
         membership = self.get_membership()
 
-        if self.request.method in ("PUT", "PATCH"):
-            return StudentSerializer
+        if membership.role == SchoolMembership.Role.STUDENT:
+            queryset = queryset.filter(
+                student__user=self.request.user
+            )
 
-        if membership.role == SchoolMembership.Role.ACCOUNTANT:
-            return AccountantStudentSerializer
+        elif membership.role == SchoolMembership.Role.PARENT:
+            queryset = queryset.filter(
+                student__guardian_links__guardian__user=self.request.user,
+                student__guardian_links__guardian__is_active=True,
+            ).distinct()
 
-        if membership.role in (
-            SchoolMembership.Role.PARENT,
-            SchoolMembership.Role.STUDENT,
-        ):
-            return StudentPortalSerializer
-
-        return StudentSerializer
+        return queryset
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
         context["school"] = self.get_school()
         return context
+
+    def perform_create(self, serializer):
+        try:
+            serializer.save(
+                school=self.get_school()
+            )
+
+        except DjangoValidationError as exc:
+            detail = getattr(
+                exc,
+                "message_dict",
+                None,
+            )
+
+            if detail is None:
+                detail = exc.messages
+
+            raise ValidationError(detail)
+
+        except IntegrityError:
+            raise ValidationError({
+                "detail": (
+                    "This enrollment conflicts with an existing record. "
+                    "Please refresh and try again."
+                )
+            })
+
+
+class StudentEnrollmentDetailView(
+    StudentSchoolQuerysetMixin,
+    generics.RetrieveUpdateAPIView,
+):
+    permission_classes = [
+        IsAuthenticated,
+        HasStudentPermission,
+    ]
+
+    serializer_class = StudentEnrollmentSerializer
+
+    lookup_field = "id"
+    lookup_url_kwarg = "enrollment_id"
+
+    def get_queryset(self):
+        queryset = StudentEnrollment.objects.filter(
+            school=self.get_school()
+        ).select_related(
+            "student",
+            "session",
+            "school_class",
+            "school_class__class_level",
+        )
+
+        membership = self.get_membership()
+
+        if membership.role == SchoolMembership.Role.STUDENT:
+            queryset = queryset.filter(
+                student__user=self.request.user
+            )
+
+        elif membership.role == SchoolMembership.Role.PARENT:
+            queryset = queryset.filter(
+                student__guardian_links__guardian__user=self.request.user,
+                student__guardian_links__guardian__is_active=True,
+            ).distinct()
+
+        return queryset
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["school"] = self.get_school()
+        return context
+
+    def perform_update(self, serializer):
+        try:
+            serializer.save()
+
+        except DjangoValidationError as exc:
+            detail = getattr(
+                exc,
+                "message_dict",
+                None,
+            )
+
+            if detail is None:
+                detail = exc.messages
+
+            raise ValidationError(detail)
+
+        except IntegrityError:
+            raise ValidationError({
+                "detail": (
+                    "This enrollment conflicts with an existing record. "
+                    "Please refresh and try again."
+                )
+            })

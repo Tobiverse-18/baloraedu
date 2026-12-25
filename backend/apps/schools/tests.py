@@ -3,6 +3,8 @@ from types import SimpleNamespace
 from django.test import TestCase, RequestFactory
 from django.contrib.auth import get_user_model
 
+from apps.schools.permission_registry import SCHOOL_PERMISSION_CHOICES
+
 from .models import School, SchoolMembership
 from .permissions import IsActiveSchoolMember
 
@@ -542,6 +544,7 @@ class CustomSchoolPermissionTests(TestCase):
             )
 
 
+
 class SchoolMemberPermissionAPITests(TestCase):
 
     def setUp(self):
@@ -612,8 +615,141 @@ class SchoolMemberPermissionAPITests(TestCase):
             },
         )
 
+        self.my_permissions_url = reverse(
+            "my_school_permissions",
+            kwargs={
+                "school_id": self.school.id,
+            },
+        )
+
     def authenticate(self, user):
         self.client.force_authenticate(user=user)
+
+
+        def authenticate(self, user):
+            self.client.force_authenticate(user=user)
+
+        def test_teacher_can_view_own_effective_permissions(self):
+            self.authenticate(self.teacher)
+
+            response = self.client.get(self.my_permissions_url)
+
+            self.assertEqual(
+                response.status_code,
+                status.HTTP_200_OK,
+            )
+
+            self.assertEqual(
+                response.data["membership_id"],
+                str(self.teacher_membership.id),
+            )
+
+            self.assertEqual(
+                response.data["role"],
+                SchoolMembership.Role.TEACHER,
+            )
+
+    def test_custom_permission_grant_is_reflected(self):
+        self.authenticate(self.teacher)
+
+        SchoolMemberPermission.objects.create(
+            membership=self.teacher_membership,
+            permission="calendar.manage",
+            is_granted=True,
+            assigned_by=self.owner,
+        )
+
+        response = self.client.get(self.my_permissions_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        permissions = {
+            item["permission"]: item
+            for item in response.data["permissions"]
+        }
+
+        self.assertTrue(
+            permissions["calendar.manage"]["effective_access"]
+        )
+
+        self.assertTrue(
+            permissions["calendar.manage"]["custom_override"]
+        )
+
+    def test_custom_permission_denial_is_reflected(self):
+        self.authenticate(self.teacher)
+
+        SchoolMemberPermission.objects.create(
+            membership=self.teacher_membership,
+            permission="calendar.view",
+            is_granted=False,
+            assigned_by=self.owner,
+        )
+
+        response = self.client.get(self.my_permissions_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        permissions = {
+            item["permission"]: item
+            for item in response.data["permissions"]
+        }
+
+        self.assertFalse(
+            permissions["calendar.view"]["effective_access"]
+        )
+
+        self.assertFalse(
+            permissions["calendar.view"]["custom_override"]
+        )
+
+    def test_user_without_active_school_membership_cannot_view_permissions(self):
+        self.authenticate(self.teacher)
+
+        self.teacher_membership.status = SchoolMembership.Status.SUSPENDED
+        self.teacher_membership.save()
+
+        response = self.client.get(self.my_permissions_url)
+
+        self.assertIn(
+            response.status_code,
+            [
+                status.HTTP_403_FORBIDDEN,
+                status.HTTP_404_NOT_FOUND,
+            ],
+        )
+
+    def test_user_cannot_view_another_schools_permissions(self):
+        self.authenticate(self.teacher)
+
+        another_school = School.objects.create(
+            name="Another Permission School",
+            status=School.Status.ACTIVE,
+            created_by=self.owner,
+        )
+
+        another_school_url = reverse(
+            "my_school_permissions",
+            kwargs={
+                "school_id": another_school.id,
+            },
+        )
+
+        response = self.client.get(another_school_url)
+
+        self.assertIn(
+            response.status_code,
+            [
+                status.HTTP_403_FORBIDDEN,
+                status.HTTP_404_NOT_FOUND,
+            ],
+        )
 
     def test_owner_can_view_member_permissions(self):
         self.authenticate(self.owner)
@@ -621,7 +757,10 @@ class SchoolMemberPermissionAPITests(TestCase):
         response = self.client.get(self.list_url)
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data["permissions"]), 19)
+        self.assertEqual(
+            len(response.data["permissions"]),
+            len(SCHOOL_PERMISSION_CHOICES),
+        )
 
     def test_owner_can_grant_custom_permission(self):
         self.authenticate(self.owner)

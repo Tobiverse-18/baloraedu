@@ -1,0 +1,440 @@
+
+.school-invitations {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  width: 100%;
+  min-width: 0;
+}
+
+.invitation-form-card,
+.invitation-list-section {
+  background: #fff;
+  border: 1px solid #e8ebf0;
+  border-radius: 12px;
+  padding: 22px;
+}
+
+.invitation-section-heading,
+.invitation-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.invitation-section-heading {
+  justify-content: flex-start;
+  margin-bottom: 22px;
+}
+
+.invitation-heading-icon,
+.invitation-empty-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  color: #3157a4;
+  background: #edf2ff;
+}
+
+.invitation-section-heading h3,
+.invitation-list-heading h3 {
+  margin: 0 0 5px;
+  color: #202938;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.invitation-section-heading p,
+.invitation-list-heading p {
+  margin: 0;
+  color: #737d8c;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.invitation-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(180px, 1fr) auto;
+  align-items: end;
+  gap: 14px;
+}
+
+.invitation-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.invitation-field label {
+  color: #374151;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.invitation-field input,
+.invitation-field select {
+  width: 100%;
+  min-height: 43px;
+  padding: 10px 12px;
+  border: 1px solid #dce1e8;
+  border-radius: 7px;
+  outline: none;
+  background: #fff;
+  color: #273244;
+  font: inherit;
+  font-size: 13px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.invitation-field input:focus,
+.invitation-field select:focus {
+  border-color: #496bc0;
+  box-shadow: 0 0 0 3px rgba(73, 107, 192, 0.12);
+}
+
+.invitation-send-button,
+.invitation-refresh-button,
+.invitation-revoke-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, opacity 0.2s;
+}
+
+.invitation-send-button {
+  padding: 0 17px;
+  color: #fff;
+  background: #3157a4;
+  white-space: nowrap;
+}
+
+.invitation-send-button:hover:not(:disabled) {
+  background: #254786;
+}
+
+.invitation-send-button:disabled,
+.invitation-refresh-button:disabled,
+.invitation-revoke-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.invitation-security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 15px 0 0;
+  color: #737d8c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.invitation-security-note svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.invitation-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px 14px;
+  margin-bottom: 17px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.invitation-alert svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.invitation-alert-error {
+  color: #a52c2c;
+  background: #fff0f0;
+  border: 1px solid #f5d0d0;
+}
+
+.invitation-alert-success {
+  color: #187344;
+  background: #edf9f2;
+  border: 1px solid #ccebd8;
+}
+
+.invitation-list-heading {
+  margin-bottom: 19px;
+}
+
+.invitation-refresh-button {
+  padding: 0 12px;
+  color: #40516c;
+  background: #f1f4f8;
+}
+
+.invitation-refresh-button:hover:not(:disabled) {
+  background: #e6ebf2;
+}
+
+.invitation-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.invitation-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 15px;
+  border: 1px solid #edf0f4;
+  border-radius: 9px;
+  background: #fafbfd;
+}
+
+.invitation-summary-card span {
+  color: #737d8c;
+  font-size: 12px;
+}
+
+.invitation-summary-card strong {
+  color: #202938;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.invitation-loading,
+.invitation-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 175px;
+  gap: 10px;
+  color: #7b8492;
+  text-align: center;
+}
+
+.invitation-empty-icon {
+  width: 48px;
+  height: 48px;
+}
+
+.invitation-empty h4 {
+  margin: 3px 0 0;
+  color: #344054;
+  font-size: 14px;
+}
+
+.invitation-empty p {
+  margin: 0;
+  color: #7b8492;
+  font-size: 13px;
+}
+
+.invitation-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.invitation-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.invitation-table th {
+  padding: 12px 13px;
+  color: #697586;
+  background: #f8f9fb;
+  border-bottom: 1px solid #e8ebf0;
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.035em;
+}
+
+.invitation-table td {
+  padding: 14px 13px;
+  color: #4b5565;
+  border-bottom: 1px solid #edf0f4;
+  font-size: 12px;
+}
+
+.invitation-table td strong {
+  color: #273244;
+  font-weight: 600;
+}
+
+.invitation-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.invitation-status-pending {
+  color: #93600a;
+  background: #fff5dc;
+}
+
+.invitation-status-accepted {
+  color: #187344;
+  background: #e8f7ee;
+}
+
+.invitation-status-revoked {
+  color: #a52c2c;
+  background: #fff0f0;
+}
+
+.invitation-status-expired {
+  color: #596579;
+  background: #edf0f4;
+}
+
+.invitation-revoke-button {
+  min-height: 30px;
+  padding: 0 10px;
+  color: #a52c2c;
+  background: #fff0f0;
+  font-size: 11px;
+}
+
+.invitation-revoke-button:hover:not(:disabled) {
+  background: #ffe0e0;
+}
+
+.invitation-no-action {
+  color: #a0a7b2;
+}
+
+.invitation-spin {
+  animation: invitation-rotation 1s linear infinite;
+}
+
+@keyframes invitation-rotation {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .invitation-form {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .invitation-send-button {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 600px) {
+  .invitation-form-card,
+  .invitation-list-section {
+    padding: 16px;
+  }
+
+  .invitation-form {
+    grid-template-columns: 1fr;
+  }
+
+  .invitation-send-button {
+    grid-column: auto;
+    width: 100%;
+  }
+
+  .invitation-summary {
+    gap: 8px;
+  }
+
+  .invitation-summary-card {
+    padding: 11px;
+  }
+
+  .invitation-summary-card span {
+    font-size: 11px;
+  }
+
+  .invitation-summary-card strong {
+    font-size: 19px;
+  }
+
+  .invitation-list-heading {
+    align-items: flex-start;
+  }
+
+  .invitation-table-wrapper {
+    overflow: visible;
+  }
+
+  .invitation-table,
+  .invitation-table tbody,
+  .invitation-table tr,
+  .invitation-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .invitation-table thead {
+    display: none;
+  }
+
+  .invitation-table tr {
+    padding: 10px 0;
+    margin-bottom: 12px;
+    border: 1px solid #e8ebf0;
+    border-radius: 8px;
+    white-space: normal;
+  }
+
+  .invitation-table td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 12px;
+    border-bottom: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .invitation-table td::before {
+    content: attr(data-label);
+    flex: 0 0 95px;
+    color: #697586;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: left;
+  }
+
+  .invitation-table td > * {
+    max-width: calc(100% - 107px);
+    white-space: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .invitation-spin {
+    animation: none;
+  }
+}

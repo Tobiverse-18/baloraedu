@@ -114,6 +114,7 @@ class StaffModelTestBase(TestCase):
             school=school or self.school,
             user=user,
             role=role,
+            status=SchoolMembership.Status.ACTIVE,
         )
 
     def create_staff(self, **kwargs):

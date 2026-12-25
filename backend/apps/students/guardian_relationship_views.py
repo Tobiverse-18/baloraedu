@@ -1,3 +1,4 @@
+
 from django.shortcuts import get_object_or_404
 
 from rest_framework import generics
@@ -31,22 +32,28 @@ class StudentGuardianQuerysetMixin:
 
     def get_membership(self):
         if not hasattr(self, "_relationship_membership"):
-            self._relationship_membership = (
-                SchoolMembership.objects.filter(
-                    school_id=self.kwargs["school_id"],
-                    user=self.request.user,
-                    status=SchoolMembership.Status.ACTIVE,
-                    school__status=School.Status.ACTIVE,
-                ).first()
+            membership = getattr(
+                self.request,
+                "school_membership",
+                None,
             )
+
+            if (
+                membership is None
+                or str(membership.school_id) != str(self.kwargs["school_id"])
+                or membership.user_id != self.request.user.id
+                or membership.status != SchoolMembership.Status.ACTIVE
+            ):
+                raise PermissionDenied(
+                    "You do not have an active selected membership in this school."
+                )
+
+            self._relationship_membership = membership
 
         return self._relationship_membership
 
     def get_queryset(self):
         membership = self.get_membership()
-
-        if membership is None:
-            return StudentGuardian.objects.none()
 
         queryset = StudentGuardian.objects.filter(
             student__school_id=self.kwargs["school_id"],
@@ -67,11 +74,7 @@ class StudentGuardianQuerysetMixin:
         return queryset
 
     def get_serializer_class(self):
-        if self.get_membership() is None:
-            raise PermissionDenied(
-                "You do not have an active membership in this school."
-            )
-
+        self.get_membership()
         return StudentGuardianSerializer
 
     def get_serializer_context(self):

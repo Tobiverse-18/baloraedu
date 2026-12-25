@@ -10,6 +10,7 @@ from apps.students.models import (
 )
 
 
+
 class StudentSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(read_only=True)
 
@@ -43,6 +44,35 @@ class StudentSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def get_fields(self):
+        fields = super().get_fields()
+
+        request = self.context.get("request")
+        membership = getattr(
+            request,
+            "school_membership",
+            None,
+        )
+
+        if (
+            membership is not None
+            and membership.role == "accountant"
+        ):
+            restricted_fields = [
+                "date_of_birth",
+                "email",
+                "phone_number",
+                "address",
+                "passport",
+                "notes",
+            ]
+
+            for field in restricted_fields:
+                fields.pop(field, None)
+
+        return fields
+
 
     def validate_admission_number(self, value):
         value = value.strip()

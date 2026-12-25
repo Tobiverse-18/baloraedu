@@ -1,4 +1,6 @@
+
 import AuthContext from './AuthContext.js';
+
 import {
   useCallback,
   useEffect,
@@ -8,27 +10,32 @@ import {
 
 import authService from '../services/authService';
 import tokenStorage from '../services/tokenStorage';
+import { useSchool } from '../hooks/useSchool';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const { clearSelection } = useSchool();
+
   const login = useCallback(async (credentials) => {
     const data = await authService.login(credentials);
 
+    clearSelection();
     setUser(data.user);
 
     return data.user;
-  }, []);
+  }, [clearSelection]);
 
   const logout = useCallback(async () => {
     try {
       await authService.logout();
     } finally {
       tokenStorage.clearTokens();
+      clearSelection();
       setUser(null);
     }
-  }, []);
+  }, [clearSelection]);
 
   const refreshUser = useCallback(async () => {
     const profile = await authService.getProfile();
@@ -46,6 +53,7 @@ export function AuthProvider({ children }) {
         !tokenStorage.getAccessToken() &&
         !tokenStorage.getRefreshToken()
       ) {
+        clearSelection();
         setLoading(false);
         return;
       }
@@ -58,6 +66,7 @@ export function AuthProvider({ children }) {
         }
       } catch {
         tokenStorage.clearTokens();
+        clearSelection();
 
         if (mounted) {
           setUser(null);
@@ -74,7 +83,7 @@ export function AuthProvider({ children }) {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [clearSelection]);
 
   const value = useMemo(
     () => ({
@@ -85,7 +94,13 @@ export function AuthProvider({ children }) {
       logout,
       refreshUser,
     }),
-    [user, loading, login, logout, refreshUser]
+    [
+      user,
+      loading,
+      login,
+      logout,
+      refreshUser,
+    ]
   );
 
   return (

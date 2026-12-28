@@ -11,6 +11,7 @@ from apps.schools.models import (
     SchoolMembership,
     SchoolMemberPermission,
 )
+from apps.staff.models import StaffProfile
 
 
 class MySchoolPermissionsAPITests(TestCase):
@@ -43,6 +44,17 @@ class MySchoolPermissionsAPITests(TestCase):
             user=self.teacher,
             role=SchoolMembership.Role.TEACHER,
             status=SchoolMembership.Status.ACTIVE,
+        )
+
+        self.teacher_staff_profile = StaffProfile.objects.create(
+            school=self.school,
+            user=self.teacher,
+            staff_number="STAFF-002",
+            first_name="Permission",
+            last_name="Teacher",
+            job_title="Teacher",
+            staff_type=StaffProfile.StaffType.TEACHING,
+            status=StaffProfile.Status.ACTIVE,
         )
 
         self.url = reverse(

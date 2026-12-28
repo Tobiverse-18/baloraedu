@@ -331,6 +331,7 @@ function TimetableBuilderPage() {
   const [loadingTerms, setLoadingTerms] = useState(false);
   const [saving, setSaving] = useState(false);
   const [permissionChecked, setPermissionChecked] = useState(false);
+  const [canView, setCanView] = useState(false);
   const [canManage, setCanManage] = useState(false);
 
   const [error, setError] = useState('');
@@ -374,27 +375,36 @@ function TimetableBuilderPage() {
         await schoolCalendarService.getMyPermissions(schoolId);
 
       const permissions = getArray(permissionResponse?.permissions);
+
+      const viewPermission = permissions.find(
+        (permission) => permission.permission === 'timetables.view'
+      );
+
       const managePermission = permissions.find(
         (permission) => permission.permission === 'timetables.manage'
       );
 
-      const allowed = managePermission?.effective_access === true;
+      const allowedToView = viewPermission?.effective_access === true;
+      const allowedToManage = managePermission?.effective_access === true;
 
-      setCanManage(allowed);
+      setCanView(allowedToView);
+      setCanManage(allowedToManage);
       setPermissionChecked(true);
 
-      if (!allowed) return;
+      if (!allowedToView) return;
 
       const [
         sessionResponse,
         classResponse,
-        classroomResponse,
         timetableResponse,
+        classroomResponse,
       ] = await Promise.all([
         academicService.getSessions(schoolId),
         academicService.getClasses(schoolId),
-        timetableService.getClassrooms(schoolId),
         timetableService.getTimetables(schoolId),
+        allowedToManage
+          ? timetableService.getClassrooms(schoolId)
+          : Promise.resolve([]),
         loadPeriods(),
       ]);
 
@@ -447,7 +457,7 @@ function TimetableBuilderPage() {
     let cancelled = false;
 
     const loadTerms = async () => {
-      if (!selectedSession || !canManage) {
+      if (!selectedSession || !canView) {
         setTerms([]);
         setSelectedTerm('');
         return;
@@ -490,7 +500,7 @@ function TimetableBuilderPage() {
     return () => {
       cancelled = true;
     };
-  }, [schoolId, selectedSession, canManage]);
+  }, [schoolId, selectedSession, canView]);
 
   useEffect(() => {
     let cancelled = false;
@@ -817,16 +827,16 @@ function TimetableBuilderPage() {
     );
   }
 
-  if (permissionChecked && !canManage) {
+  if (permissionChecked && !canView) {
     return (
       <div className="timetable-builder-page">
         <button
           type="button"
           className="builder-back-button"
-          onClick={() => navigate(`/schools/${schoolId}/timetable`)}
+          onClick={() => navigate(-1)}
         >
           <ArrowLeft size={17} />
-          Back to timetable configuration
+          Go back
         </button>
 
         <div className="builder-access-denied">
@@ -850,10 +860,14 @@ function TimetableBuilderPage() {
         <button
           type="button"
           className="builder-back-button"
-          onClick={() => navigate(`/schools/${schoolId}/timetable`)}
+          onClick={() =>
+            canManage
+              ? navigate(`/schools/${schoolId}/timetable`)
+              : navigate(-1)
+          }
         >
           <ArrowLeft size={17} />
-          Timetable configuration
+          {canManage ? 'Timetable configuration' : 'Go back'}
         </button>
 
         <div className="builder-heading-row">
@@ -861,7 +875,9 @@ function TimetableBuilderPage() {
             <span className="builder-eyebrow">ACADEMIC MANAGEMENT</span>
             <h1>Weekly Timetable Builder</h1>
             <p>
-              Create and manage lesson schedules for each class.
+              {canManage
+                ? 'Create and manage lesson schedules for each class.'
+                : 'View published lesson schedules for each class.'}
             </p>
           </div>
 
@@ -987,7 +1003,7 @@ function TimetableBuilderPage() {
             )}
           </div>
 
-          {!currentTimetable && selectedClass && selectedTerm && (
+          {canManage && !currentTimetable && selectedClass && selectedTerm && (
             <button
               type="button"
               className="builder-primary-button"
@@ -1034,7 +1050,8 @@ function TimetableBuilderPage() {
                 />
               </button>
 
-              {isPublished ? (
+            {canManage && (
+              isPublished ? (
                 <button
                   type="button"
                   className="builder-secondary-button"
@@ -1059,6 +1076,7 @@ function TimetableBuilderPage() {
                   <Send size={16} />
                   {saving ? 'Processing...' : 'Publish timetable'}
                 </button>
+              )
               )}
             </div>
           </div>
@@ -1076,17 +1094,20 @@ function TimetableBuilderPage() {
               <Clock3 size={28} />
               <h3>No active timetable periods</h3>
               <p>
-                Add and activate periods in timetable configuration
-                before building the weekly schedule.
+                {canManage
+                  ? 'Add and activate periods in timetable configuration before building the weekly schedule.'
+                  : 'Your school has not configured any active timetable periods yet.'}
               </p>
 
-              <button
-                type="button"
-                className="builder-secondary-button"
-                onClick={() => navigate(`/schools/${schoolId}/timetable`)}
-              >
-                Configure timetable periods
-              </button>
+              {canManage && (
+                <button
+                  type="button"
+                  className="builder-secondary-button"
+                  onClick={() => navigate(`/schools/${schoolId}/timetable`)}
+                >
+                  Configure timetable periods
+                </button>
+              )}
             </div>
           ) : (
             <div className="builder-grid-scroll">
@@ -1147,36 +1168,45 @@ function TimetableBuilderPage() {
                           key={period.id}
                         >
                           {entry ? (
-                            <button
-                              type="button"
-                              className={`builder-lesson-card ${
-                                isPublished ? 'is-published' : ''
-                              }`}
-                              onClick={() => openEditEntry(entry)}
-                              disabled={isPublished}
-                              title={
-                                isPublished
-                                  ? 'Published lesson'
-                                  : 'Edit lesson'
-                              }
-                            >
-                              <strong>{entry.subject_name}</strong>
+                            canManage ? (
+                              <button
+                                type="button"
+                                className={`builder-lesson-card ${
+                                  isPublished ? 'is-published' : ''
+                                }`}
+                                onClick={() => openEditEntry(entry)}
+                                disabled={isPublished}
+                                title={isPublished ? 'Published lesson' : 'Edit lesson'}
+                              >
+                                <strong>{entry.subject_name}</strong>
 
-                              {entry.classroom_name && (
-                                <span>
-                                  <MapPin size={12} />
-                                  {entry.classroom_name}
-                                </span>
-                              )}
+                                {entry.classroom_name && (
+                                  <span>
+                                    <MapPin size={12} />
+                                    {entry.classroom_name}
+                                  </span>
+                                )}
 
-                              {!isPublished && (
-                                <span className="builder-edit-hint">
-                                  <Pencil size={11} />
-                                  Edit lesson
-                                </span>
-                              )}
-                            </button>
-                          ) : isLessonPeriod ? (
+                                {!isPublished && (
+                                  <span className="builder-edit-hint">
+                                    <Pencil size={11} />
+                                    Edit lesson
+                                  </span>
+                                )}
+                              </button>
+                            ) : (
+                              <div className="builder-lesson-card is-published">
+                                <strong>{entry.subject_name}</strong>
+
+                                {entry.classroom_name && (
+                                  <span>
+                                    <MapPin size={12} />
+                                    {entry.classroom_name}
+                                  </span>
+                                )}
+                              </div>
+                            )
+                          ) : isLessonPeriod && canManage ? (
                             <button
                               type="button"
                               className="builder-add-slot"
@@ -1187,14 +1217,14 @@ function TimetableBuilderPage() {
                               <Plus size={17} />
                               <span>Add lesson</span>
                             </button>
-                          ) : (
+                          ) : !isLessonPeriod ? (
                             <div
                               className={`builder-non-lesson-cell builder-non-lesson-${periodType}`}
                               aria-label={`${getPeriodTypeLabel(periodType)} on ${day.label}`}
                             >
                               <span>{getPeriodTypeLabel(periodType)}</span>
                             </div>
-                          )}
+                          ) : null}
                         </div>
                       );
                     })}
@@ -1229,17 +1259,21 @@ function TimetableBuilderPage() {
 
           <h2>
             {selectedTerm && selectedClass
+            ? canManage
               ? 'No timetable created yet'
-              : 'Select a class and term'}
+              : 'No published timetable available'
+            : 'Select a class and term'}
           </h2>
 
           <p>
             {selectedTerm && selectedClass
-              ? 'Create a timetable to start adding lessons to the weekly schedule.'
+              ? canManage
+                ? 'Create a timetable to start adding lessons to the weekly schedule.'
+                : 'No published timetable is available for this class and term.'
               : 'Choose an academic session, term and class above to view or create its timetable.'}
           </p>
 
-          {selectedTerm && selectedClass && (
+          {canManage && selectedTerm && selectedClass && (
             <button
               type="button"
               className="builder-primary-button"
@@ -1253,7 +1287,7 @@ function TimetableBuilderPage() {
         </section>
       )}
 
-      {showEntryModal && (
+      {canManage && showEntryModal && (
         <EntryModal
           editingEntry={editingEntry}
           form={entryForm}

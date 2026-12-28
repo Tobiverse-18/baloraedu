@@ -1,4 +1,4 @@
-
+from apps.staff.models import StaffProfile
 from datetime import date
 
 from django.contrib.auth import get_user_model
@@ -59,6 +59,34 @@ class SchoolCalendarAPITests(APITestCase):
             role=role,
             status=SchoolMembership.Status.ACTIVE,
         )
+
+        employee_roles = [
+            SchoolMembership.Role.PRINCIPAL,
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.TEACHER,
+            SchoolMembership.Role.STAFF,
+        ]
+
+        if role in employee_roles:
+            staff_type = (
+                StaffProfile.StaffType.TEACHING
+                if role in [
+                    SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.TEACHER,
+                ]
+                else StaffProfile.StaffType.NON_TEACHING
+            )
+
+            StaffProfile.objects.create(
+                school=self.school,
+                user=user,
+                staff_number=f"CALENDAR-{user.pk}",
+                first_name="Test",
+                last_name="Member",
+                job_title=role,
+                staff_type=staff_type,
+                status=StaffProfile.Status.ACTIVE,
+            )
 
         return user, membership
 

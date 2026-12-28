@@ -318,7 +318,12 @@ class AttendanceBulkMarkView(AttendanceSchoolMixin, APIView):
     MANAGE_ROLES = {
         SchoolMembership.Role.SCHOOL_OWNER,
         SchoolMembership.Role.SCHOOL_ADMIN,
+        SchoolMembership.Role.HEADMASTER,
+        SchoolMembership.Role.HEADMISTRESS,
+        SchoolMembership.Role.HEAD_OF_SCHOOL,
         SchoolMembership.Role.PRINCIPAL,
+        SchoolMembership.Role.VICE_PRINCIPAL,
+        SchoolMembership.Role.IT_ADMINISTRATOR,
         SchoolMembership.Role.TEACHER,
     }
 

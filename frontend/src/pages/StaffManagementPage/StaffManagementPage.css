@@ -62,7 +62,7 @@
   justify-content: center;
   align-items: center;
   gap: 9px;
-  padding: 12px 17px;
+  padding: 10px 13px;
   border: 0;
   border-radius: 9px;
   background: #6248d8;
@@ -71,6 +71,7 @@
   font-weight: 650;
   cursor: pointer;
   transition: background 0.2s, transform 0.2s;
+  margin: 10px;
 }
 
 .staff-add-button:hover,
@@ -818,4 +819,185 @@
   .staff-row-actions {
     gap: 8px;
   }
+}
+
+/* ============================================================
+   STAFF SCHOOL ROLE MANAGEMENT
+   ============================================================ */
+
+.staff-roles-section {
+  margin-top: 26px;
+  padding-top: 23px;
+  border-top: 1px solid #e8edf2;
+}
+
+.staff-roles-heading {
+  margin-bottom: 20px;
+}
+
+.staff-roles-heading h3 {
+  margin: 0 0 6px;
+  color: #172b4d;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.staff-roles-heading p {
+  margin: 0;
+  color: #718096;
+  font-size: 13px;
+}
+
+.staff-current-roles {
+  margin-bottom: 23px;
+}
+
+.staff-current-roles > strong {
+  display: block;
+  margin-bottom: 11px;
+  color: #344054;
+  font-size: 13px;
+}
+
+.staff-role-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.staff-role-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 11px;
+  border: 1px solid #dce7f3;
+  border-radius: 7px;
+  background: #f3f7fc;
+  color: #285b91;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.staff-roles-empty,
+.staff-roles-notice {
+  color: #8492a6;
+  font-size: 13px;
+}
+
+.staff-roles-notice {
+  margin: 0;
+  padding: 13px;
+  border: 1px solid #f0dfb5;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #916b20;
+  line-height: 1.6;
+}
+
+.staff-role-form {
+  margin-top: 20px;
+}
+
+.staff-role-form > label {
+  display: block;
+  margin-bottom: 9px;
+  color: #344054;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.staff-role-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.staff-role-controls select {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 11px;
+  border: 1px solid #dce2e9;
+  border-radius: 7px;
+  outline: none;
+  background: #fff;
+  color: #344054;
+  font: inherit;
+  font-size: 13px;
+}
+
+.staff-role-controls select:focus {
+  border-color: #3978bd;
+  box-shadow: 0 0 0 3px rgba(57, 120, 189, 0.1);
+}
+
+.staff-role-controls select:disabled {
+  background: #f5f6f8;
+  cursor: not-allowed;
+}
+
+.staff-role-controls button {
+  min-height: 42px;
+  padding: 0 17px;
+  border: none;
+  border-radius: 7px;
+  background: #245b91;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.staff-role-controls button:hover:not(:disabled) {
+  background: #194675;
+}
+
+.staff-role-controls button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.staff-role-change-controls {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+}
+
+.staff-role-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 15px;
+  padding: 11px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.staff-role-feedback svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.staff-role-error {
+  background: #fff1f0;
+  color: #b42318;
+}
+
+.staff-role-success {
+  background: #ecfdf3;
+  color: #067647;
+}
+
+@media (max-width: 600px) {
+  .staff-role-controls,
+  .staff-role-change-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .staff-role-controls button {
+    width: 100%;
+  }
+}
+
+.staff-edit-roles-section {
+  margin-bottom: 24px;
 }

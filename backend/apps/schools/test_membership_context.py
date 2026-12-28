@@ -10,6 +10,7 @@ from .membership_context import (
     resolve_school_membership,
 )
 from .models import School, SchoolMembership
+from apps.staff.models import StaffProfile
 
 
 User = get_user_model()
@@ -45,6 +46,17 @@ class SchoolMembershipResolverTests(TestCase):
             user=self.user,
             role=SchoolMembership.Role.TEACHER,
             status=SchoolMembership.Status.ACTIVE,
+        )
+
+        self.staff_profile = StaffProfile.objects.create(
+            school=self.school,
+            user=self.user,
+            staff_number="STAFF-001",
+            first_name="Test",
+            last_name="Teacher",
+            job_title="Teacher",
+            staff_type=StaffProfile.StaffType.TEACHING,
+            status=StaffProfile.Status.ACTIVE,
         )
 
     def make_request(self, user=None, role=None):
@@ -279,3 +291,65 @@ class SchoolMembershipResolverTests(TestCase):
                 request,
                 self.school.id,
             )
+
+    def test_employee_membership_requires_staff_profile(self):
+        self.staff_profile.delete()
+
+        request = self.make_request()
+
+        with self.assertRaises(PermissionDenied):
+            resolve_school_membership(
+                request,
+                self.school.id,
+            )
+
+    def test_inactive_staff_profiles_cannot_access_employee_membership(self):
+        inactive_statuses = (
+            StaffProfile.Status.ON_LEAVE,
+            StaffProfile.Status.SUSPENDED,
+            StaffProfile.Status.TERMINATED,
+        )
+
+        for staff_status in inactive_statuses:
+            with self.subTest(status=staff_status):
+                self.staff_profile.status = staff_status
+                self.staff_profile.save(update_fields=["status"])
+
+                request = self.make_request()
+
+                with self.assertRaises(PermissionDenied):
+                    resolve_school_membership(
+                        request,
+                        self.school.id,
+                    )
+
+        # Restore the fixture for any subsequent test operations.
+        self.staff_profile.status = StaffProfile.Status.ACTIVE
+        self.staff_profile.save(update_fields=["status"])
+
+    def test_active_staff_profile_allows_employee_membership(self):
+        request = self.make_request()
+
+        membership = resolve_school_membership(
+            request,
+            self.school.id,
+        )
+
+        self.assertEqual(membership, self.membership)
+
+    def test_inactive_employee_profile_does_not_block_parent_role(self):
+        parent_membership = self.create_parent_membership()
+
+        self.staff_profile.status = StaffProfile.Status.TERMINATED
+        self.staff_profile.save(update_fields=["status"])
+
+        request = self.make_request(
+            role=SchoolMembership.Role.PARENT,
+        )
+
+        membership = resolve_school_membership(
+            request,
+            self.school.id,
+        )
+
+        self.assertEqual(membership, parent_membership)

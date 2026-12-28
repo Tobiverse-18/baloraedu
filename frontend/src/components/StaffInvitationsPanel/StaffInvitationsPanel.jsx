@@ -17,7 +17,12 @@ import './StaffInvitationsPanel.css';
 
 const ROLE_OPTIONS = [
   { value: 'school_admin', label: 'School Admin' },
+  { value: 'headmaster', label: 'Headmaster' },
+  { value: 'headmistress', label: 'Headmistress' },
+  { value: 'head_of_school', label: 'Head of School' },
   { value: 'principal', label: 'Principal' },
+  { value: 'vice_principal', label: 'Vice Principal' },
+  { value: 'it_administrator', label: 'IT Administrator' },
   { value: 'accountant', label: 'Accountant' },
   { value: 'teacher', label: 'Teacher' },
   { value: 'staff', label: 'Staff' },

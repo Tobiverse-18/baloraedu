@@ -136,13 +136,17 @@ class SchoolMemberPermissionWriteSerializer(serializers.Serializer):
                     "of School Owners or other School Admins."
                 )
 
-            if permission == SchoolPermissions.SUBSCRIPTION_MANAGE:
-                raise serializers.ValidationError({
-                    "permission": (
-                        "Only a School Owner can assign "
-                        "subscription management permission."
-                    )
-                })
+        # Only School Owners may assign or modify subscription permissions.
+        if (
+            actor_role != SchoolMembership.Role.SCHOOL_OWNER
+            and permission == SchoolPermissions.SUBSCRIPTION_MANAGE
+        ):
+            raise serializers.ValidationError({
+                "permission": (
+                    "Only a School Owner can assign "
+                    "subscription management permission."
+                )
+            })
 
         return attrs
 

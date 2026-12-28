@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
+  ArrowLeft,
   ClipboardCheck,
   Clock3,
   LoaderCircle,
@@ -24,6 +25,11 @@ const FILTERS = [
 
 const ROLE_LABELS = {
   principal: 'Principal',
+  headmaster: 'Headmaster',
+  headmistress: 'Headmistress',
+  head_of_school: 'Head of School',
+  vice_principal: 'Vice Principal',
+  it_administrator: 'IT Administrator',
   accountant: 'Accountant',
   teacher: 'Teacher',
   staff: 'Staff',
@@ -249,6 +255,7 @@ function ApplicationCard({
 
 function SchoolApplicationsPage() {
   const { schoolId } = useParams();
+  const navigate = useNavigate();
 
   const [applications, setApplications] = useState([]);
   const [activeFilter, setActiveFilter] = useState('pending');
@@ -353,6 +360,16 @@ function SchoolApplicationsPage() {
   return (
     <div className="school-applications-page">
       <div className="school-applications-header">
+
+      <button
+        type="button"
+        className="staff-back-button"
+        onClick={() => navigate(`/schools/${schoolId}`)}
+      >
+        <ArrowLeft size={17} />
+        Back to overview
+      </button>
+
         <div>
           <div className="school-applications-heading">
             <ClipboardCheck size={25} />

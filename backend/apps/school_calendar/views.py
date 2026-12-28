@@ -23,9 +23,13 @@ from apps.school_calendar.services import get_school_day_status
 MANAGEMENT_ROLES = {
     SchoolMembership.Role.SCHOOL_OWNER,
     SchoolMembership.Role.SCHOOL_ADMIN,
+    SchoolMembership.Role.HEADMASTER,
+    SchoolMembership.Role.HEADMISTRESS,
+    SchoolMembership.Role.HEAD_OF_SCHOOL,
     SchoolMembership.Role.PRINCIPAL,
+    SchoolMembership.Role.VICE_PRINCIPAL,
+    SchoolMembership.Role.IT_ADMINISTRATOR,
 }
-
 
 class SchoolCalendarBaseView:
     permission_classes = [IsAuthenticated, HasSchoolPermission]

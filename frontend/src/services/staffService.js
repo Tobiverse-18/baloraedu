@@ -18,13 +18,36 @@ const staffService = {
     return response.data;
   },
 
-  async createStaff(schoolId, data) {
+  async addStaffRole(schoolId, staffId, role) {
     const response = await api.post(
-      `/schools/${schoolId}/staff/profiles/`,
-      data
+      `/schools/${schoolId}/staff/profiles/${staffId}/roles/`,
+      { action: 'add', role }
     );
     return response.data;
   },
+
+  async changeStaffRole(schoolId, staffId, currentRole, role) {
+    const response = await api.post(
+      `/schools/${schoolId}/staff/profiles/${staffId}/roles/`,
+      {
+        action: 'change',
+        current_role: currentRole,
+        role,
+      }
+    );
+    return response.data;
+  },
+
+    async removeStaffRole(schoolId, staffId, currentRole) {
+      const response = await api.post(
+        `/schools/${schoolId}/staff/profiles/${staffId}/roles/`,
+        {
+          action: 'remove',
+          current_role: currentRole,
+        }
+      );
+      return response.data;
+    },
 
   async updateStaff(schoolId, staffId, data) {
     const response = await api.patch(

@@ -15,6 +15,7 @@ from .views import (
     SchoolMembershipApplicationManagementView,
     MySchoolMembershipApplicationListView,
     PublicSchoolDetailView,
+    MySchoolAccessStatusView,
 )
 
 
@@ -127,5 +128,10 @@ urlpatterns = [
         "public/<slug:slug>/",
         PublicSchoolDetailView.as_view(),
         name="public-school-detail",
+    ),
+    path(
+        "<uuid:school_id>/my-access-status/",
+        MySchoolAccessStatusView.as_view(),
+        name="my-school-access-status",
     ),
 ]

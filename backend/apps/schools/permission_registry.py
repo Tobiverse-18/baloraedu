@@ -68,6 +68,7 @@ class SchoolPermissions:
     CALENDAR_MANAGE = "calendar.manage"
 
     STAFF_VIEW = "staff.view"
+    STAFF_DIRECTORY_VIEW = "staff.directory_view"
     STAFF_MANAGE = "staff.manage"
 
     STUDENTS_VIEW = "students.view"

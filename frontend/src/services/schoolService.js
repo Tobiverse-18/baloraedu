@@ -12,6 +12,13 @@ const schoolService = {
     return response.data;
   },
 
+  async getMySchoolAccessStatus(schoolId) {
+    const response = await api.get(
+      `/schools/${schoolId}/my-access-status/`
+    );
+    return response.data;
+  },
+
   async getPublicSchool(slug) {
     const response = await api.get(`/schools/public/${slug}/`);
     return response.data;

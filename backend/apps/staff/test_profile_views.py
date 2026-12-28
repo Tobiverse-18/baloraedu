@@ -51,12 +51,42 @@ class StaffProfileAPITestBase(APITestCase):
         role,
         membership_status=SchoolMembership.Status.ACTIVE,
     ):
-        return SchoolMembership.objects.create(
+        membership = SchoolMembership.objects.create(
             school=school,
             user=user,
             role=role,
             status=membership_status,
         )
+
+        employee_roles = [
+            SchoolMembership.Role.PRINCIPAL,
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.TEACHER,
+            SchoolMembership.Role.STAFF,
+        ]
+
+        if role in employee_roles and membership_status == SchoolMembership.Status.ACTIVE:
+            staff_type = (
+                StaffProfile.StaffType.TEACHING
+                if role in [
+                    SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.TEACHER,
+                ]
+                else StaffProfile.StaffType.NON_TEACHING
+            )
+
+            StaffProfile.objects.create(
+                school=school,
+                user=user,
+                staff_number=f"PROFILE-EMP-{user.pk}",
+                first_name=user.first_name or "Test",
+                last_name=user.last_name or "User",
+                job_title=role,
+                staff_type=staff_type,
+                status=StaffProfile.Status.ACTIVE,
+            )
+
+        return membership
 
     def create_department(
         self,
@@ -169,7 +199,7 @@ class StaffProfileListAPITests(StaffProfileAPITestBase):
             status.HTTP_200_OK,
         )
 
-    def test_accountant_cannot_list_staff_profiles(self):
+    def test_accountant_can_list_staff_profiles(self):
         accountant = self.create_user("profile-accountant@example.com")
 
         self.create_membership(
@@ -184,10 +214,10 @@ class StaffProfileListAPITests(StaffProfileAPITestBase):
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_403_FORBIDDEN,
+            status.HTTP_200_OK
         )
 
-    def test_teacher_cannot_list_staff_profiles(self):
+    def test_teacher_can_list_staff_profiles(self):
         teacher = self.create_user("profile-teacher@example.com")
 
         self.create_membership(
@@ -202,10 +232,10 @@ class StaffProfileListAPITests(StaffProfileAPITestBase):
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_403_FORBIDDEN,
+            status.HTTP_200_OK
         )
 
-    def test_staff_role_cannot_list_profiles_by_default(self):
+    def test_staff_role_can_list_profiles(self):
         staff = self.create_user("profile-staff@example.com")
 
         self.create_membership(
@@ -220,7 +250,7 @@ class StaffProfileListAPITests(StaffProfileAPITestBase):
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_403_FORBIDDEN,
+            status.HTTP_200_OK
         )
 
     def test_user_without_membership_cannot_list_profiles(self):
@@ -262,10 +292,13 @@ class StaffProfileListAPITests(StaffProfileAPITestBase):
             status.HTTP_403_FORBIDDEN,
         )
 
+class StaffProfileCreationDisabledAPITests(StaffProfileAPITestBase):
 
-class StaffProfileCreateAPITests(StaffProfileAPITestBase):
+    def test_school_admin_cannot_manually_create_staff_profile(self):
+        initial_profile_count = StaffProfile.objects.filter(
+            school=self.school,
+        ).count()
 
-    def test_school_admin_can_create_non_teaching_profile(self):
         self.authenticate(self.admin)
 
         response = self.client.post(
@@ -275,632 +308,21 @@ class StaffProfileCreateAPITests(StaffProfileAPITestBase):
                 "first_name": "Jane",
                 "last_name": "Smith",
                 "job_title": "Accountant",
-                "staff_type": StaffProfile.StaffType.NON_TEACHING,
             },
             format="json",
         )
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_201_CREATED,
-            response.data,
-        )
-
-        profile = StaffProfile.objects.get(
-            school=self.school,
-            staff_number="STF100",
-        )
-
-        self.assertEqual(profile.first_name, "Jane")
-        self.assertEqual(profile.last_name, "Smith")
-        self.assertEqual(profile.user, None)
-
-    def test_school_admin_can_create_teaching_profile(self):
-        department = self.create_department()
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "TCH100",
-                "first_name": "Mary",
-                "last_name": "Johnson",
-                "job_title": "Mathematics Teacher",
-                "staff_type": StaffProfile.StaffType.TEACHING,
-                "department": str(department.id),
-            },
-            format="json",
+            status.HTTP_405_METHOD_NOT_ALLOWED,
         )
 
         self.assertEqual(
-            response.status_code,
-            status.HTTP_201_CREATED,
-            response.data,
-        )
-
-        profile = StaffProfile.objects.get(
-            staff_number="TCH100",
-            school=self.school,
-        )
-
-        self.assertEqual(
-            profile.staff_type,
-            StaffProfile.StaffType.TEACHING,
-        )
-
-        self.assertEqual(
-            profile.department_id,
-            department.id,
-        )
-
-    def test_school_is_assigned_from_url(self):
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF101",
-                "first_name": "John",
-                "last_name": "Smith",
-                "job_title": "Secretary",
-                "school": str(self.other_school.id),
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_201_CREATED,
-            response.data,
-        )
-
-        profile = StaffProfile.objects.get(
-            staff_number="STF101",
-        )
-
-        self.assertEqual(
-            profile.school_id,
-            self.school.id,
-        )
-
-    def test_creating_profile_does_not_create_login_account(self):
-        initial_user_count = User.objects.count()
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF102",
-                "first_name": "Peter",
-                "last_name": "James",
-                "job_title": "Cleaner",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_201_CREATED,
-            response.data,
-        )
-
-        self.assertEqual(
-            User.objects.count(),
-            initial_user_count,
-        )
-
-        profile = StaffProfile.objects.get(
-            staff_number="STF102",
-        )
-
-        self.assertIsNone(profile.user)
-
-    def test_duplicate_staff_number_is_rejected(self):
-        self.create_staff_profile(
-            staff_number="STF200",
-        )
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF200",
-                "first_name": "Another",
-                "last_name": "Person",
-                "job_title": "Teacher",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-
-    def test_staff_number_duplicate_check_is_case_insensitive(self):
-        self.create_staff_profile(
-            staff_number="STF200",
-        )
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "stf200",
-                "first_name": "Another",
-                "last_name": "Person",
-                "job_title": "Teacher",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-
-    def test_staff_number_is_trimmed(self):
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "  STF201  ",
-                "first_name": "John",
-                "last_name": "Smith",
-                "job_title": "Teacher",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_201_CREATED,
-            response.data,
-        )
-
-        self.assertTrue(
             StaffProfile.objects.filter(
                 school=self.school,
-                staff_number="STF201",
-            ).exists()
+            ).count(),
+            initial_profile_count,
         )
-
-    def test_empty_staff_number_is_rejected(self):
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "   ",
-                "first_name": "John",
-                "last_name": "Smith",
-                "job_title": "Teacher",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-
-    def test_empty_first_name_is_rejected(self):
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF202",
-                "first_name": "   ",
-                "last_name": "Smith",
-                "job_title": "Teacher",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-
-    def test_empty_last_name_is_rejected(self):
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF203",
-                "first_name": "John",
-                "last_name": "   ",
-                "job_title": "Teacher",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-
-    def test_empty_job_title_is_rejected(self):
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF204",
-                "first_name": "John",
-                "last_name": "Smith",
-                "job_title": "   ",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-
-    def test_profile_names_are_trimmed(self):
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF205",
-                "first_name": "  John  ",
-                "middle_name": "  Michael  ",
-                "last_name": "  Smith  ",
-                "job_title": "  Teacher  ",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_201_CREATED,
-            response.data,
-        )
-
-        profile = StaffProfile.objects.get(
-            staff_number="STF205",
-        )
-
-        self.assertEqual(profile.first_name, "John")
-        self.assertEqual(profile.middle_name, "Michael")
-        self.assertEqual(profile.last_name, "Smith")
-        self.assertEqual(profile.job_title, "Teacher")
-
-    def test_department_from_another_school_is_rejected(self):
-        foreign_department = self.create_department(
-            name="Foreign Department",
-            school=self.other_school,
-        )
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF206",
-                "first_name": "John",
-                "last_name": "Smith",
-                "job_title": "Teacher",
-                "department": str(foreign_department.id),
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-
-    def test_inactive_department_cannot_be_assigned(self):
-        department = self.create_department(
-            is_active=False,
-        )
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF207",
-                "first_name": "John",
-                "last_name": "Smith",
-                "job_title": "Teacher",
-                "department": str(department.id),
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-
-    def test_same_staff_number_is_allowed_in_another_school(self):
-        self.create_staff_profile(
-            staff_number="SHARED001",
-            school=self.other_school,
-        )
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "SHARED001",
-                "first_name": "John",
-                "last_name": "Smith",
-                "job_title": "Teacher",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_201_CREATED,
-            response.data,
-        )
-
-    def test_teacher_account_can_be_linked_to_teaching_profile(self):
-        teacher = self.create_user("linked-teacher@example.com")
-
-        self.create_membership(
-            teacher,
-            self.school,
-            SchoolMembership.Role.TEACHER,
-        )
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "TCH300",
-                "first_name": "Mary",
-                "last_name": "Teacher",
-                "job_title": "Mathematics Teacher",
-                "staff_type": StaffProfile.StaffType.TEACHING,
-                "user": str(teacher.id),
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_201_CREATED,
-            response.data,
-        )
-
-        profile = StaffProfile.objects.get(
-            staff_number="TCH300",
-        )
-
-        self.assertEqual(profile.user_id, teacher.id)
-
-    def test_principal_account_can_be_linked_to_teaching_profile(self):
-        principal = self.create_user("linked-principal@example.com")
-
-        self.create_membership(
-            principal,
-            self.school,
-            SchoolMembership.Role.PRINCIPAL,
-        )
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "TCH301",
-                "first_name": "Mary",
-                "last_name": "Principal",
-                "job_title": "Principal",
-                "staff_type": StaffProfile.StaffType.TEACHING,
-                "user": str(principal.id),
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_201_CREATED,
-            response.data,
-        )
-
-    def test_teacher_account_cannot_be_linked_to_non_teaching_profile(self):
-        teacher = self.create_user("wrong-role-teacher@example.com")
-
-        self.create_membership(
-            teacher,
-            self.school,
-            SchoolMembership.Role.TEACHER,
-        )
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF300",
-                "first_name": "Mary",
-                "last_name": "Teacher",
-                "job_title": "Office Assistant",
-                "staff_type": StaffProfile.StaffType.NON_TEACHING,
-                "user": str(teacher.id),
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-
-    def test_account_from_another_school_cannot_be_linked(self):
-        foreign_user = self.create_user("foreign-teacher@example.com")
-
-        self.create_membership(
-            foreign_user,
-            self.other_school,
-            SchoolMembership.Role.TEACHER,
-        )
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "TCH302",
-                "first_name": "Foreign",
-                "last_name": "Teacher",
-                "job_title": "Teacher",
-                "staff_type": StaffProfile.StaffType.TEACHING,
-                "user": str(foreign_user.id),
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-
-    def test_same_account_cannot_be_linked_to_two_profiles(self):
-        teacher = self.create_user("duplicate-link@example.com")
-
-        self.create_membership(
-            teacher,
-            self.school,
-            SchoolMembership.Role.TEACHER,
-        )
-
-        self.create_staff_profile(
-            staff_number="TCH303",
-            staff_type=StaffProfile.StaffType.TEACHING,
-            user=teacher,
-        )
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "TCH304",
-                "first_name": "Another",
-                "last_name": "Teacher",
-                "job_title": "Teacher",
-                "staff_type": StaffProfile.StaffType.TEACHING,
-                "user": str(teacher.id),
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
-        )
-
-    def test_principal_cannot_create_profile_by_default(self):
-        principal = self.create_user("profile-principal-create@example.com")
-
-        self.create_membership(
-            principal,
-            self.school,
-            SchoolMembership.Role.PRINCIPAL,
-        )
-
-        self.authenticate(principal)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF400",
-                "first_name": "John",
-                "last_name": "Smith",
-                "job_title": "Teacher",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_403_FORBIDDEN,
-        )
-
-    def test_principal_can_create_profile_with_custom_permission(self):
-        principal = self.create_user(
-            "profile-principal-custom@example.com"
-        )
-
-        membership = self.create_membership(
-            principal,
-            self.school,
-            SchoolMembership.Role.PRINCIPAL,
-        )
-
-        membership.custom_permissions.create(
-            permission=SchoolPermissions.STAFF_MANAGE,
-            is_granted=True,
-        )
-
-        self.authenticate(principal)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF401",
-                "first_name": "John",
-                "last_name": "Smith",
-                "job_title": "Teacher",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_201_CREATED,
-            response.data,
-        )
-
-    def test_custom_permission_can_deny_admin_profile_creation(self):
-        membership = SchoolMembership.objects.get(
-            school=self.school,
-            user=self.admin,
-        )
-
-        membership.custom_permissions.create(
-            permission=SchoolPermissions.STAFF_MANAGE,
-            is_granted=False,
-        )
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "staff_number": "STF402",
-                "first_name": "John",
-                "last_name": "Smith",
-                "job_title": "Teacher",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_403_FORBIDDEN,
-        )
-
-
 class StaffProfileDetailAPITests(StaffProfileAPITestBase):
 
     def test_school_admin_can_retrieve_profile(self):
@@ -1241,4 +663,537 @@ class StaffProfileDetailAPITests(StaffProfileAPITestBase):
             StaffProfile.objects.filter(
                 pk=profile.pk,
             ).exists()
+        )
+
+class StaffProfileRoleManagementAPITests(StaffProfileAPITestBase):
+
+    def role_management_url(self, profile):
+        return (
+            f"/api/schools/{self.school.id}/staff/"
+            f"profiles/{profile.id}/roles/"
+        )
+
+    def create_teacher_profile(self, email="role-teacher@example.com"):
+        teacher = self.create_user(email)
+
+        self.create_membership(
+            teacher,
+            self.school,
+            SchoolMembership.Role.TEACHER,
+        )
+
+        return teacher, StaffProfile.objects.get(
+            school=self.school,
+            user=teacher,
+        )
+
+    def create_non_teaching_profile(
+        self,
+        email="role-staff@example.com",
+    ):
+        staff = self.create_user(email)
+
+        self.create_membership(
+            staff,
+            self.school,
+            SchoolMembership.Role.STAFF,
+        )
+
+        return staff, StaffProfile.objects.get(
+            school=self.school,
+            user=staff,
+        )
+
+    def test_school_admin_can_add_another_role(self):
+        teacher, profile = self.create_teacher_profile()
+
+        original_staff_number = profile.staff_number
+        original_job_title = profile.job_title
+
+        self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "add",
+                "role": SchoolMembership.Role.VICE_PRINCIPAL,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+            response.data,
+        )
+
+        self.assertTrue(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=teacher,
+                role=SchoolMembership.Role.TEACHER,
+                status=SchoolMembership.Status.ACTIVE,
+            ).exists()
+        )
+
+        self.assertTrue(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=teacher,
+                role=SchoolMembership.Role.VICE_PRINCIPAL,
+                status=SchoolMembership.Status.ACTIVE,
+            ).exists()
+        )
+
+        profile.refresh_from_db()
+
+        self.assertEqual(profile.staff_number, original_staff_number)
+        self.assertEqual(profile.job_title, original_job_title)
+
+        self.assertEqual(
+            StaffProfile.objects.filter(
+                school=self.school,
+                user=teacher,
+            ).count(),
+            1,
+        )
+
+    def test_school_admin_can_change_an_existing_role(self):
+        teacher, profile = self.create_teacher_profile(
+            "role-change@example.com"
+        )
+
+        original_staff_number = profile.staff_number
+        original_staff_type = profile.staff_type
+        original_status = profile.status
+
+        self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "change",
+                "current_role": SchoolMembership.Role.TEACHER,
+                "role": SchoolMembership.Role.VICE_PRINCIPAL,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+            response.data,
+        )
+
+        self.assertFalse(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=teacher,
+                role=SchoolMembership.Role.TEACHER,
+            ).exists()
+        )
+
+        self.assertTrue(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=teacher,
+                role=SchoolMembership.Role.VICE_PRINCIPAL,
+                status=SchoolMembership.Status.ACTIVE,
+            ).exists()
+        )
+
+        profile.refresh_from_db()
+
+        self.assertEqual(profile.staff_number, original_staff_number)
+        self.assertEqual(profile.staff_type, original_staff_type)
+        self.assertEqual(profile.status, original_status)
+
+        self.assertEqual(
+            StaffProfile.objects.filter(
+                school=self.school,
+                user=teacher,
+            ).count(),
+            1,
+        )
+
+    def test_school_admin_can_remove_one_role_without_affecting_another(self):
+        teacher, profile = self.create_teacher_profile(
+            "role-remove@example.com"
+        )
+
+        SchoolMembership.objects.create(
+            school=self.school,
+            user=teacher,
+            role=SchoolMembership.Role.PRINCIPAL,
+            status=SchoolMembership.Status.ACTIVE,
+        )
+
+        self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "remove",
+                "current_role": SchoolMembership.Role.PRINCIPAL,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+            response.data,
+        )
+
+        self.assertTrue(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=teacher,
+                role=SchoolMembership.Role.TEACHER,
+                status=SchoolMembership.Status.ACTIVE,
+            ).exists()
+        )
+
+        self.assertTrue(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=teacher,
+                role=SchoolMembership.Role.PRINCIPAL,
+                status=SchoolMembership.Status.REVOKED,
+            ).exists()
+        )
+
+        self.assertEqual(
+            StaffProfile.objects.filter(
+                school=self.school,
+                user=teacher,
+            ).count(),
+            1,
+        )
+
+        self.assertEqual(response.data["action"], "remove")
+        self.assertEqual(
+            response.data["role"],
+            SchoolMembership.Role.PRINCIPAL,
+        )
+
+    def test_school_admin_cannot_remove_last_active_staff_role(self):
+        teacher, profile = self.create_teacher_profile(
+            "role-remove-last@example.com"
+        )
+
+        self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "remove",
+                "current_role": SchoolMembership.Role.TEACHER,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+            response.data,
+        )
+
+        self.assertTrue(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=teacher,
+                role=SchoolMembership.Role.TEACHER,
+                status=SchoolMembership.Status.ACTIVE,
+            ).exists()
+        )
+
+    def test_school_owner_can_assign_school_admin(self):
+        owner = self.create_user("role-owner@example.com")
+
+        self.create_membership(
+            owner,
+            self.school,
+            SchoolMembership.Role.SCHOOL_OWNER,
+        )
+
+        staff, profile = self.create_non_teaching_profile(
+            "role-admin-target@example.com"
+        )
+
+        self.authenticate(owner)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "add",
+                "role": SchoolMembership.Role.SCHOOL_ADMIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+            response.data,
+        )
+
+        self.assertTrue(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=staff,
+                role=SchoolMembership.Role.SCHOOL_ADMIN,
+                status=SchoolMembership.Status.ACTIVE,
+            ).exists()
+        )
+
+    def test_school_admin_cannot_assign_school_admin(self):
+        teacher, profile = self.create_teacher_profile(
+            "role-protected-target@example.com"
+        )
+
+        self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "add",
+                "role": SchoolMembership.Role.SCHOOL_ADMIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.assertFalse(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=teacher,
+                role=SchoolMembership.Role.SCHOOL_ADMIN,
+            ).exists()
+        )
+
+    def test_school_admin_cannot_change_protected_role(self):
+        staff = self.create_user("role-protected-current@example.com")
+
+        self.create_membership(
+            staff,
+            self.school,
+            SchoolMembership.Role.SCHOOL_ADMIN,
+        )
+
+        profile = self.create_staff_profile(
+            staff_number="PROTECTED001",
+            user=staff,
+            staff_type=StaffProfile.StaffType.NON_TEACHING,
+        )
+
+        self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "change",
+                "current_role": SchoolMembership.Role.SCHOOL_ADMIN,
+                "role": SchoolMembership.Role.ACCOUNTANT,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.assertTrue(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=staff,
+                role=SchoolMembership.Role.SCHOOL_ADMIN,
+                status=SchoolMembership.Status.ACTIVE,
+            ).exists()
+        )
+
+    def test_principal_cannot_manage_staff_roles(self):
+        principal = self.create_user("role-principal@example.com")
+
+        self.create_membership(
+            principal,
+            self.school,
+            SchoolMembership.Role.PRINCIPAL,
+        )
+
+        teacher, profile = self.create_teacher_profile(
+            "role-principal-target@example.com"
+        )
+
+        self.authenticate(principal)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "add",
+                "role": SchoolMembership.Role.VICE_PRINCIPAL,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        self.assertFalse(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=teacher,
+                role=SchoolMembership.Role.VICE_PRINCIPAL,
+            ).exists()
+        )
+
+    def test_teaching_staff_can_be_assigned_accountant_role(self):
+        teacher, profile = self.create_teacher_profile(
+            "role-incompatible@example.com"
+        )
+
+        self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "add",
+                "role": SchoolMembership.Role.ACCOUNTANT,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+            response.data,
+        )
+
+        self.assertTrue(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=teacher,
+                role=SchoolMembership.Role.ACCOUNTANT,
+                status=SchoolMembership.Status.ACTIVE,
+            ).exists()
+        )
+
+    def test_existing_role_cannot_be_added_twice(self):
+        teacher, profile = self.create_teacher_profile(
+            "role-duplicate@example.com"
+        )
+
+        self.create_membership(
+            teacher,
+            self.school,
+            SchoolMembership.Role.VICE_PRINCIPAL,
+        )
+
+        self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "add",
+                "role": SchoolMembership.Role.VICE_PRINCIPAL,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_suspended_existing_role_cannot_be_added_again(self):
+        teacher, profile = self.create_teacher_profile(
+            "role-suspended-duplicate@example.com"
+        )
+
+        self.create_membership(
+            teacher,
+            self.school,
+            SchoolMembership.Role.VICE_PRINCIPAL,
+            membership_status=SchoolMembership.Status.SUSPENDED,
+        )
+
+        self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "add",
+                "role": SchoolMembership.Role.VICE_PRINCIPAL,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_school_owner_cannot_be_assigned_through_role_management(self):
+        teacher, profile = self.create_teacher_profile(
+            "role-owner-assignment@example.com"
+        )
+
+        owner = self.create_user("role-owner-assigner@example.com")
+
+        self.create_membership(
+            owner,
+            self.school,
+            SchoolMembership.Role.SCHOOL_OWNER,
+        )
+
+        self.authenticate(owner)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "add",
+                "role": SchoolMembership.Role.SCHOOL_OWNER,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.assertFalse(
+            SchoolMembership.objects.filter(
+                school=self.school,
+                user=teacher,
+                role=SchoolMembership.Role.SCHOOL_OWNER,
+            ).exists()
+        )
+
+    def test_role_management_rejects_profile_without_linked_user(self):
+        profile = self.create_staff_profile(
+            staff_number="UNLINKED001",
+        )
+
+        self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.role_management_url(profile),
+            {
+                "action": "add",
+                "role": SchoolMembership.Role.ACCOUNTANT,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
         )

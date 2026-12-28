@@ -1,9 +1,14 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
-from rest_framework import generics
-from rest_framework.exceptions import ValidationError
+from apps.schools.permissions import IsActiveSchoolMember
+from rest_framework import generics, status
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.academics.models import AcademicSession, SchoolClass, Subject
 from apps.schools.models import School, SchoolMembership
@@ -15,7 +20,10 @@ from apps.staff.models import (
     SubjectTeacherAssignment,
 )
 
-from apps.staff.permissions import HasStaffPermission
+from apps.staff.permissions import (
+    HasStaffDirectoryPermission,
+    HasStaffPermission,
+)
 
 from apps.staff.serializers import (
     ClassTeacherAssignmentSerializer,
@@ -190,7 +198,257 @@ class StaffDepartmentListCreateView(
         return context
 
     def perform_create(self, serializer):
+        self.get_membership()
         serializer.save(school=self.get_school())
+
+# ============================================================
+# STAFF ROLE MANAGEMENT
+# ============================================================
+
+class StaffProfileRoleManagementView(
+    StaffSchoolQuerysetMixin,
+    APIView,
+):
+    """
+    Add, change, or remove an existing staff member's school role.
+
+    Only School Owners and School Admins can manage employee roles.
+    School Admins cannot manage protected roles.
+    Ownership transfers are handled separately.
+    """
+
+    permission_classes = [IsAuthenticated, IsActiveSchoolMember]
+
+    TEACHING_ROLES = {
+        SchoolMembership.Role.TEACHER,
+        SchoolMembership.Role.PRINCIPAL,
+        SchoolMembership.Role.HEADMASTER,
+        SchoolMembership.Role.HEADMISTRESS,
+        SchoolMembership.Role.HEAD_OF_SCHOOL,
+        SchoolMembership.Role.VICE_PRINCIPAL,
+    }
+
+    NON_TEACHING_ROLES = {
+        SchoolMembership.Role.SCHOOL_ADMIN,
+        SchoolMembership.Role.HEADMASTER,
+        SchoolMembership.Role.HEADMISTRESS,
+        SchoolMembership.Role.HEAD_OF_SCHOOL,
+        SchoolMembership.Role.PRINCIPAL,
+        SchoolMembership.Role.VICE_PRINCIPAL,
+        SchoolMembership.Role.IT_ADMINISTRATOR,
+        SchoolMembership.Role.ACCOUNTANT,
+        SchoolMembership.Role.STAFF,
+    }
+
+    PROTECTED_ROLES = {
+        SchoolMembership.Role.SCHOOL_OWNER,
+        SchoolMembership.Role.SCHOOL_ADMIN,
+    }
+
+    MANAGEABLE_STAFF_ROLES = (
+        TEACHING_ROLES | NON_TEACHING_ROLES
+    ) - PROTECTED_ROLES
+
+    def post(self, request, school_id, staff_id):
+        actor_membership = self.get_membership()
+
+        if actor_membership.role not in {
+            SchoolMembership.Role.SCHOOL_OWNER,
+            SchoolMembership.Role.SCHOOL_ADMIN,
+        }:
+            raise PermissionDenied(
+                "Only School Owners and School Admins can manage staff roles."
+            )
+
+        action = request.data.get("action")
+        target_role = request.data.get("role")
+        current_role = request.data.get("current_role")
+
+        if not isinstance(action, str) or action not in {"add", "change", "remove"}:
+            raise ValidationError({
+                "action": "Choose 'add', 'change', or 'remove'."
+            })
+
+        valid_roles = {
+            choice[0]
+            for choice in SchoolMembership.Role.choices
+        }
+
+        if action in {"add", "change"}:
+            if not isinstance(target_role, str) or not target_role:
+                raise ValidationError({
+                    "role": "A valid target role is required."
+                })
+
+            if target_role not in valid_roles:
+                raise ValidationError({
+                    "role": "Invalid school role."
+                })
+
+            if target_role == SchoolMembership.Role.SCHOOL_OWNER:
+                raise ValidationError({
+                    "role": (
+                        "School Owner assignments require a separate "
+                        "ownership transfer."
+                    )
+                })
+
+            if (
+                actor_membership.role == SchoolMembership.Role.SCHOOL_ADMIN
+                and target_role in self.PROTECTED_ROLES
+            ):
+                raise PermissionDenied(
+                    "School Admins cannot assign or manage protected roles."
+                )
+
+        if action in {"change", "remove"}:
+            if not isinstance(current_role, str) or not current_role:
+                raise ValidationError({
+                    "current_role": "The existing role to change or remove is required."
+                })
+
+            if current_role not in valid_roles:
+                raise ValidationError({
+                    "current_role": "Invalid existing school role."
+                })
+
+            if current_role in self.PROTECTED_ROLES:
+                raise PermissionDenied(
+                    "Protected roles cannot be changed or removed through staff role management."
+                )
+
+        with transaction.atomic():
+            profile = get_object_or_404(
+                StaffProfile.objects.select_for_update().select_related(
+                    "school",
+                    "user",
+                ),
+                id=staff_id,
+                school_id=school_id,
+            )
+
+            if not profile.user_id:
+                raise ValidationError({
+                    "staff": "This staff profile has no linked login account."
+                })
+
+
+            memberships = list(
+                SchoolMembership.objects.select_for_update().filter(
+                    school_id=school_id,
+                    user_id=profile.user_id,
+                )
+            )
+
+            if action in {"add", "change"}:
+                existing_target = next(
+                    (
+                        membership
+                        for membership in memberships
+                        if membership.role == target_role
+                    ),
+                    None,
+                )
+
+                if existing_target:
+                    if existing_target.status == SchoolMembership.Status.ACTIVE:
+                        raise ValidationError({
+                            "role": "This staff member already has that active role."
+                        })
+
+                    if not (
+                        action == "add"
+                        and existing_target.status == SchoolMembership.Status.REVOKED
+                    ):
+                        raise ValidationError({
+                            "role": (
+                                "A membership for this role already exists with "
+                                f"status '{existing_target.status}'. "
+                                "Resolve that membership first."
+                            )
+                        })
+
+            if action == "add":
+                if existing_target:
+                    existing_target.status = SchoolMembership.Status.ACTIVE
+                    existing_target.joined_at = timezone.now()
+                    existing_target.save(
+                        update_fields=["status", "joined_at", "updated_at"]
+                    )
+                else:
+                    SchoolMembership.objects.create(
+                        school_id=school_id,
+                        user_id=profile.user_id,
+                        role=target_role,
+                        status=SchoolMembership.Status.ACTIVE,
+                        joined_at=timezone.now(),
+                    )
+
+            else:
+                source_membership = next(
+                    (
+                        membership
+                        for membership in memberships
+                        if membership.role == current_role
+                        and membership.status == SchoolMembership.Status.ACTIVE
+                    ),
+                    None,
+                )
+
+                if source_membership is None:
+                    raise ValidationError({
+                        "current_role": (
+                            "The staff member does not have that active role."
+                        )
+                    })
+
+                if action == "change":
+                    source_membership.role = target_role
+                    source_membership.save(
+                        update_fields=["role", "updated_at"]
+                    )
+
+                else:
+                    active_staff_roles = [
+                        membership
+                        for membership in memberships
+                        if membership.status == SchoolMembership.Status.ACTIVE
+                        and membership.role in self.MANAGEABLE_STAFF_ROLES
+                        and membership.role not in self.PROTECTED_ROLES
+                    ]
+
+                    if len(active_staff_roles) <= 1:
+                        raise ValidationError({
+                            "current_role": (
+                                "You cannot remove the staff member's last active staff role."
+                            )
+                        })
+
+                    source_membership.status = SchoolMembership.Status.REVOKED
+                    source_membership.save(
+                        update_fields=["status", "updated_at"]
+                    )
+
+            return Response(
+                {
+                    "detail": (
+                        "Staff role added successfully."
+                        if action == "add"
+                        else (
+                            "Staff role changed successfully."
+                            if action == "change"
+                            else "Staff role removed successfully."
+                        )
+                    ),
+                    "action": action,
+                    "role": target_role if action != "remove" else current_role,
+                },
+                status=(
+                    status.HTTP_201_CREATED
+                    if action == "add"
+                    else status.HTTP_200_OK
+                ),
+            )
 
 
 class StaffDepartmentDetailView(
@@ -229,16 +487,17 @@ class StaffDepartmentDetailView(
 
 class StaffProfileListCreateView(
     StaffSchoolQuerysetMixin,
-    generics.ListCreateAPIView,
+    generics.ListAPIView,
 ):
     """
     GET: List staff profiles belonging to the requested school.
-    POST: Create a staff profile in the requested school.
+
+    Staff profiles are created through approved onboarding workflows.
     """
 
     permission_classes = [
         IsAuthenticated,
-        HasStaffPermission,
+        HasStaffDirectoryPermission,
     ]
 
     serializer_class = StaffProfileSerializer
@@ -251,10 +510,6 @@ class StaffProfileListCreateView(
         context = super().get_serializer_context()
         context["school"] = self.get_school()
         return context
-
-    def perform_create(self, serializer):
-        serializer.save(school=self.get_school())
-
 
 class StaffProfileDetailView(
     StaffSchoolQuerysetMixin,
@@ -269,7 +524,7 @@ class StaffProfileDetailView(
 
     permission_classes = [
         IsAuthenticated,
-        HasStaffPermission,
+        HasStaffDirectoryPermission,
     ]
 
     serializer_class = StaffProfileSerializer
@@ -284,7 +539,6 @@ class StaffProfileDetailView(
         context = super().get_serializer_context()
         context["school"] = self.get_school()
         return context
-
 
 # ============================================================
 # CLASS TEACHER ASSIGNMENTS

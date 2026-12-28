@@ -85,6 +85,34 @@ const employmentLabels = {
   volunteer: 'Volunteer',
 };
 
+const schoolRoleLabels = {
+  school_owner: 'School Owner',
+  school_admin: 'School Admin',
+  headmaster: 'Headmaster',
+  headmistress: 'Headmistress',
+  head_of_school: 'Head of School',
+  principal: 'Principal',
+  vice_principal: 'Vice Principal',
+  it_administrator: 'IT Administrator',
+  accountant: 'Accountant',
+  teacher: 'Teacher',
+  staff: 'Staff',
+  parent: 'Parent',
+  student: 'Student',
+};
+
+  const staffRoleOptions = [
+    'teacher',
+    'principal',
+    'headmaster',
+    'headmistress',
+    'head_of_school',
+    'vice_principal',
+    'it_administrator',
+    'accountant',
+    'staff',
+  ];
+
 function getArray(response) {
   const payload = response?.data ?? response;
 
@@ -196,6 +224,15 @@ function StaffManagementPage() {
   const [editingRecord, setEditingRecord] = useState(null);
   const [selectedStaff, setSelectedStaff] = useState(null);
 
+  const [roleToAdd, setRoleToAdd] = useState('');
+  const [currentRole, setCurrentRole] = useState('');
+  const [replacementRole, setReplacementRole] = useState('');
+  const [roleToRemove, setRoleToRemove] = useState('');
+
+  const [roleSaving, setRoleSaving] = useState(false);
+  const [roleError, setRoleError] = useState('');
+  const [roleSuccess, setRoleSuccess] = useState('');
+
   const [staffForm, setStaffForm] = useState(emptyStaffForm);
   const [departmentForm, setDepartmentForm] = useState(emptyDepartmentForm);
   const [assignmentForm, setAssignmentForm] = useState(emptyAssignmentForm);
@@ -272,27 +309,46 @@ function StaffManagementPage() {
     (item) => item.status === 'active'
   ).length;
 
-  const openStaffForm = (record = null) => {
-    setEditingRecord(record);
+  const openStaffForm = async (record) => {
+    if (!record) return;
 
-    if (record) {
-      setStaffForm({
-        ...emptyStaffForm,
-        ...record,
-        department: getId(record.department),
-        date_of_birth: record.date_of_birth || '',
-        employment_date: record.employment_date || '',
-        termination_date: record.termination_date || '',
-      });
-    } else {
-      setStaffForm({
-        ...emptyStaffForm,
-        department: departments.find((item) => item.is_active)?.id || '',
-      });
-    }
+    setEditingRecord(record);
+    setSelectedStaff(record);
+
+    setRoleToAdd('');
+    setCurrentRole('');
+    setReplacementRole('');
+    setRoleError('');
+    setRoleSuccess('');
+    setRoleToRemove('');
+
+    setStaffForm({
+      ...emptyStaffForm,
+      ...record,
+      department: getId(record.department),
+      date_of_birth: record.date_of_birth || '',
+      employment_date: record.employment_date || '',
+      termination_date: record.termination_date || '',
+    });
 
     setFormError('');
     setShowForm(true);
+
+    try {
+      const response = await staffService.getStaffMember(
+        schoolId,
+        record.id
+      );
+
+      const detailedStaff = response?.data ?? response;
+
+      setSelectedStaff(detailedStaff);
+    } catch (err) {
+      console.error(
+        'Unable to load detailed staff profile:',
+        err.response?.data || err
+      );
+    }
   };
 
   const openDepartmentForm = (record = null) => {
@@ -371,9 +427,11 @@ function StaffManagementPage() {
     }));
   };
 
-  // FIXED: Staff registration and update submission.
+  // Update an existing staff profile.
   const handleStaffSubmit = async (event) => {
     event.preventDefault();
+
+    if (!editingRecord) return;
 
     try {
       setSaving(true);
@@ -382,8 +440,6 @@ function StaffManagementPage() {
 
       const payload = { ...staffForm };
 
-      // Only fields configured to accept null should receive null.
-      // Optional text fields remain empty strings.
       const nullableFields = [
         'department',
         'date_of_birth',
@@ -397,19 +453,13 @@ function StaffManagementPage() {
         }
       });
 
-      if (editingRecord) {
-        await staffService.updateStaff(
-          schoolId,
-          editingRecord.id,
-          payload
-        );
+      await staffService.updateStaff(
+        schoolId,
+        editingRecord.id,
+        payload
+      );
 
-        setSuccess('Staff profile updated successfully.');
-      } else {
-        await staffService.createStaff(schoolId, payload);
-
-        setSuccess('Staff member registered successfully.');
-      }
+      setSuccess('Staff profile updated successfully.');
 
       setShowForm(false);
       setEditingRecord(null);
@@ -417,7 +467,7 @@ function StaffManagementPage() {
       await loadData();
     } catch (err) {
       console.error(
-        'Staff registration error:',
+        'Staff profile update error:',
         err.response?.data || err
       );
 
@@ -507,6 +557,12 @@ function StaffManagementPage() {
 
   const openDetails = async (record) => {
     try {
+      setRoleToAdd('');
+      setCurrentRole('');
+      setReplacementRole('');
+      setRoleToRemove('');
+      setRoleError('');
+      setRoleSuccess('');
       setSelectedStaff(record);
       setShowDetails(true);
 
@@ -520,6 +576,104 @@ function StaffManagementPage() {
       // Keep the directory record visible if the detail request fails.
     }
   };
+
+
+  const handleRoleManagement = async (action) => {
+    if (!selectedStaff) return;
+
+    const role = action === 'add' ? roleToAdd : replacementRole;
+
+    if (action === 'remove' && !roleToRemove) {
+      setRoleError('Please select a role to remove.');
+      return;
+    }
+
+    if (action !== 'remove' && !role) {
+      setRoleError('Please select a role.');
+      return;
+    }
+
+    if (action === 'change' && !currentRole) {
+      setRoleError('Please select the existing role to change.');
+      return;
+    }
+
+    if (
+    action === 'remove' &&
+    !window.confirm(
+      `Are you sure you want to remove the ${
+        schoolRoleLabels[roleToRemove] || roleToRemove
+      } role from this staff member?`
+    )
+  ) {
+    return;
+  }
+
+    setRoleSaving(true);
+    setRoleError('');
+    setRoleSuccess('');
+
+    try {
+      let result;
+
+      if (action === 'add') {
+        result = await staffService.addStaffRole(
+          schoolId,
+          selectedStaff.id,
+          role
+        );
+      } else if (action === 'change') {
+        result = await staffService.changeStaffRole(
+          schoolId,
+          selectedStaff.id,
+          currentRole,
+          role
+        );
+      } else if (action === 'remove') {
+        result = await staffService.removeStaffRole(
+          schoolId,
+          selectedStaff.id,
+          roleToRemove
+        );
+      }
+
+      const response = await staffService.getStaffMember(
+        schoolId,
+        selectedStaff.id
+      );
+
+      const refreshedStaff = response?.data ?? response;
+
+      setSelectedStaff(refreshedStaff);
+
+      setStaff((previousStaff) =>
+        previousStaff.map((record) =>
+          record.id === refreshedStaff.id
+            ? { ...record, ...refreshedStaff }
+            : record
+        )
+      );
+
+      setRoleToAdd('');
+      setCurrentRole('');
+      setReplacementRole('');
+      setRoleToRemove('');
+
+      setRoleSuccess(
+        result?.detail ||
+          (action === 'add'
+            ? 'Staff role added successfully.'
+            : action === 'change'
+              ? 'Staff role changed successfully.'
+              : 'Staff role removed successfully.')
+      );
+    } catch (requestError) {
+      setRoleError(getErrorMessage(requestError));
+    } finally {
+      setRoleSaving(false);
+    }
+  };
+
 
   const getDepartmentName = (value) => {
     if (!value) return 'Unassigned';
@@ -748,17 +902,225 @@ function StaffManagementPage() {
           />
         </label>
 
-        <label className="staff-form-full">
-          Notes
-          <textarea
-            name="notes"
-            rows="3"
-            value={staffForm.notes || ''}
-            onChange={handleStaffChange}
-            placeholder="Additional information about this staff member"
-          />
-        </label>
-      </div>
+                <label className="staff-form-full">
+                  Notes
+                  <textarea
+                    name="notes"
+                    rows="3"
+                    value={staffForm.notes || ''}
+                    onChange={handleStaffChange}
+                    placeholder="Additional information about this staff member"
+                  />
+                </label>
+              </div>
+
+              {editingRecord && (
+                <div className="staff-roles-section staff-edit-roles-section">
+                  <div className="staff-roles-heading">
+                    <div>
+                      <h3>School roles</h3>
+                      <p>
+                        Manage the login permissions assigned to this staff member.
+                      </p>
+                    </div>
+                  </div>
+
+                  {roleError && (
+                    <div className="staff-role-feedback staff-role-error">
+                      <AlertCircle size={16} />
+                      <span>{roleError}</span>
+                    </div>
+                  )}
+
+                  {roleSuccess && (
+                    <div className="staff-role-feedback staff-role-success">
+                      <CheckCircle2 size={16} />
+                      <span>{roleSuccess}</span>
+                    </div>
+                  )}
+
+                  {!selectedStaff?.user ? (
+                    <p className="staff-roles-notice">
+                      This staff profile has no linked login account. Link an account
+                      before assigning school roles.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="staff-current-roles">
+                        <strong>Current roles</strong>
+
+                        <div className="staff-role-list">
+                          {(selectedStaff.roles || []).length > 0 ? (
+                            selectedStaff.roles.map((role) => (
+                              <span className="staff-role-chip" key={role}>
+                                {schoolRoleLabels[role] || role}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="staff-roles-empty">
+                              No active school roles.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="staff-role-form">
+                        <label htmlFor="edit-staff-add-role">
+                          Add another role
+                        </label>
+
+                        <div className="staff-role-controls">
+                          <select
+                            id="edit-staff-add-role"
+                            value={roleToAdd}
+                            onChange={(event) => {
+                              setRoleToAdd(event.target.value);
+                              setRoleError('');
+                              setRoleSuccess('');
+                            }}
+                            disabled={roleSaving}
+                          >
+                            <option value="">Select a role</option>
+
+                            {staffRoleOptions
+                              .filter(
+                                (role) =>
+                                  !(selectedStaff.roles || []).includes(role)
+                              )
+                              .map((role) => (
+                                <option key={role} value={role}>
+                                  {schoolRoleLabels[role]}
+                                </option>
+                              ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRoleManagement('add')}
+                            disabled={roleSaving || !roleToAdd}
+                          >
+                            {roleSaving ? 'Saving...' : 'Add role'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="staff-role-form">
+                        <label htmlFor="edit-staff-current-role">
+                          Change an existing role
+                        </label>
+
+                        <div className="staff-role-controls staff-role-change-controls">
+                          <select
+                            id="edit-staff-current-role"
+                            value={currentRole}
+                            onChange={(event) => {
+                              setCurrentRole(event.target.value);
+                              setReplacementRole('');
+                              setRoleError('');
+                              setRoleSuccess('');
+                            }}
+                            disabled={roleSaving}
+                          >
+                            <option value="">Select current role</option>
+
+                            {(selectedStaff.roles || [])
+                              .filter(
+                                (role) =>
+                                  role !== 'school_owner' &&
+                                  role !== 'school_admin'
+                              )
+                              .map((role) => (
+                                <option key={role} value={role}>
+                                  {schoolRoleLabels[role] || role}
+                                </option>
+                              ))}
+                          </select>
+
+                          <select
+                            value={replacementRole}
+                            onChange={(event) => {
+                              setReplacementRole(event.target.value);
+                              setRoleError('');
+                              setRoleSuccess('');
+                            }}
+                            disabled={roleSaving || !currentRole}
+                            aria-label="Select replacement role"
+                          >
+                            <option value="">Select replacement role</option>
+
+                            {staffRoleOptions
+                              .filter(
+                                (role) =>
+                                  role !== currentRole &&
+                                  !(selectedStaff.roles || []).includes(role)
+                              )
+                              .map((role) => (
+                                <option key={role} value={role}>
+                                  {schoolRoleLabels[role]}
+                                </option>
+                              ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRoleManagement('change')}
+                            disabled={
+                              roleSaving || !currentRole || !replacementRole
+                            }
+                          >
+                            {roleSaving ? 'Saving...' : 'Change role'}
+                          </button>
+                        </div>
+                      </div>
+
+
+                      <div className="staff-role-form">
+                        <label htmlFor="edit-staff-remove-role">
+                          Remove an existing role
+                        </label>
+
+                        <div className="staff-role-controls">
+                          <select
+                            id="edit-staff-remove-role"
+                            value={roleToRemove}
+                            onChange={(event) => {
+                              setRoleToRemove(event.target.value);
+                              setRoleError('');
+                              setRoleSuccess('');
+                            }}
+                            disabled={roleSaving}
+                          >
+                            <option value="">Select role to remove</option>
+
+                            {(selectedStaff.roles || [])
+                              .filter(
+                                (role) =>
+                                  role !== 'school_owner' &&
+                                  role !== 'school_admin'
+                              )
+                              .map((role) => (
+                                <option key={role} value={role}>
+                                  {schoolRoleLabels[role] || role}
+                                </option>
+                              ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            className="staff-cancel-button"
+                            onClick={() => handleRoleManagement('remove')}
+                            disabled={roleSaving || !roleToRemove}
+                          >
+                            {roleSaving ? 'Saving...' : 'Remove role'}
+                          </button>
+                        </div>
+                      </div>
+
+
+                    </>
+                  )}
+                </div>
+              )}
 
       <div className="staff-form-actions">
         <button
@@ -775,11 +1137,7 @@ function StaffManagementPage() {
           className="staff-primary-button"
           disabled={saving}
         >
-          {saving
-            ? 'Saving...'
-            : editingRecord
-              ? 'Save changes'
-              : 'Register staff'}
+          {saving ? 'Saving...' : 'Save changes'}
         </button>
       </div>
     </form>
@@ -916,7 +1274,8 @@ function StaffManagementPage() {
         {eligibleTeachers.length === 0 && (
           <p className="staff-inline-warning">
             There are no active teaching staff members available.
-            Register a teaching staff member first.
+            Staff must join through a school invitation or an approved
+            registration application before they can be assigned.
           </p>
         )}
 
@@ -948,7 +1307,7 @@ function StaffManagementPage() {
 
   const getFormTitle = () => {
     if (activeTab === 'staff') {
-      return `${editingRecord ? 'Edit' : 'Register'} staff member`;
+      return 'Edit staff member';
     }
 
     if (activeTab === 'departments') {
@@ -956,18 +1315,6 @@ function StaffManagementPage() {
     }
 
     return `${editingRecord ? 'Edit' : 'Create'} class teacher assignment`;
-  };
-
-  const openCurrentForm = () => {
-    if (activeTab === 'staff') openStaffForm();
-    if (activeTab === 'departments') openDepartmentForm();
-    if (activeTab === 'assignments') openAssignmentForm();
-  };
-
-  const getPrimaryLabel = () => {
-    if (activeTab === 'staff') return 'Register staff';
-    if (activeTab === 'departments') return 'Add department';
-    return 'Assign class teacher';
   };
 
   return (
@@ -1185,19 +1532,8 @@ function StaffManagementPage() {
               <p>
                 {staff.length
                   ? 'Try changing your search or filters.'
-                  : 'Register your first staff member to start building your school workforce.'}
+                  : 'No staff members have joined this school yet. You can invite staff members or ask them to apply through your school registration page.'}
               </p>
-
-              {!staff.length && (
-                <button
-                  type="button"
-                  className="staff-add-button"
-                  onClick={() => openStaffForm()}
-                >
-                  <Plus size={17} />
-                  Register first staff member
-                </button>
-              )}
             </div>
           ) : (
             <div className="staff-table-wrapper">
@@ -1208,6 +1544,7 @@ function StaffManagementPage() {
                     <th>Staff number</th>
                     <th>Staff type</th>
                     <th>Department</th>
+                    <th>Job role</th>
                     <th>Job title</th>
                     <th>Status</th>
                     <th>Action</th>
@@ -1241,6 +1578,14 @@ function StaffManagementPage() {
                       </td>
 
                       <td>{getDepartmentName(item.department)}</td>
+
+                      <td>
+                        {item.roles?.length
+                          ? item.roles
+                              .map((role) => schoolRoleLabels[role] || role)
+                              .join(', ')
+                          : '—'}
+                      </td>
 
                       <td>{item.job_title || '—'}</td>
 
@@ -1303,7 +1648,19 @@ function StaffManagementPage() {
               </button>
             </div>
           ) : (
-            <div className="staff-table-wrapper">
+            <div>
+              <div className="staff-section-actions">
+                <button
+                  type="button"
+                  className="staff-add-button"
+                  onClick={() => openDepartmentForm()}
+                >
+                  <Plus size={17} />
+                  Add Department
+                </button>
+              </div>
+
+              <div className="staff-table-wrapper">
               <table className="staff-table">
                 <thead>
                   <tr>
@@ -1358,6 +1715,7 @@ function StaffManagementPage() {
                 </tbody>
               </table>
             </div>
+          </div>
           )
         ) : assignments.length === 0 ? (
           <div className="staff-empty">
@@ -1389,7 +1747,28 @@ function StaffManagementPage() {
             </button>
           </div>
         ) : (
-          <div className="staff-table-wrapper">
+          <div>
+            <div className="staff-section-actions">
+              <button
+                type="button"
+                className="staff-add-button"
+                onClick={() => openAssignmentForm()}
+                disabled={
+                  !staff.some(
+                    (item) =>
+                      item.staff_type === 'teaching' &&
+                      item.status === 'active'
+                  ) ||
+                  !classes.length ||
+                  !sessions.length
+                }
+              >
+                <Plus size={17} />
+                Assign Class Teacher
+              </button>
+            </div>
+
+            <div className="staff-table-wrapper">
             <table className="staff-table">
               <thead>
                 <tr>
@@ -1448,6 +1827,7 @@ function StaffManagementPage() {
               </tbody>
             </table>
           </div>
+        </div>
         )}
       </section>
 
@@ -1605,6 +1985,195 @@ function StaffManagementPage() {
                 <span>Notes</span>
                 <strong>{selectedStaff.notes || '—'}</strong>
               </div>
+            </div>
+
+            <div className="staff-roles-section">
+              <div className="staff-roles-heading">
+                <div>
+                  <h3>School roles</h3>
+                  <p>Manage the roles assigned to this staff member.</p>
+                </div>
+              </div>
+
+              {roleError && (
+                <div className="staff-role-feedback staff-role-error">
+                  <AlertCircle size={16} />
+                  <span>{roleError}</span>
+                </div>
+              )}
+
+              {roleSuccess && (
+                <div className="staff-role-feedback staff-role-success">
+                  <CheckCircle2 size={16} />
+                  <span>{roleSuccess}</span>
+                </div>
+              )}
+
+              {!selectedStaff.user ? (
+                <p className="staff-roles-notice">
+                  This staff profile has no linked login account. Link an account
+                  before assigning school roles.
+                </p>
+              ) : (
+                <>
+                  <div className="staff-current-roles">
+                    <strong>Current roles</strong>
+
+                    <div className="staff-role-list">
+                      {(selectedStaff.roles || []).length > 0 ? (
+                        selectedStaff.roles.map((role) => (
+                          <span className="staff-role-chip" key={role}>
+                            {schoolRoleLabels[role] || role}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="staff-roles-empty">
+                          No active school roles.
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="staff-role-form">
+                    <label htmlFor="staff-add-role">Add another role</label>
+
+                    <div className="staff-role-controls">
+                      <select
+                        id="staff-add-role"
+                        value={roleToAdd}
+                        onChange={(event) => {
+                          setRoleToAdd(event.target.value);
+                          setRoleError('');
+                          setRoleSuccess('');
+                        }}
+                        disabled={roleSaving}
+                      >
+                        <option value="">Select a role</option>
+                        {staffRoleOptions
+                          .filter((role) => !(selectedStaff.roles || []).includes(role))
+                          .map((role) => (
+                            <option key={role} value={role}>
+                              {schoolRoleLabels[role]}
+                            </option>
+                          ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRoleManagement('add')}
+                        disabled={roleSaving || !roleToAdd}
+                      >
+                        {roleSaving ? 'Saving...' : 'Add role'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="staff-role-form">
+                    <label htmlFor="staff-current-role">Change an existing role</label>
+
+                    <div className="staff-role-controls staff-role-change-controls">
+                      <select
+                        id="staff-current-role"
+                        value={currentRole}
+                        onChange={(event) => {
+                          setCurrentRole(event.target.value);
+                          setReplacementRole('');
+                          setRoleError('');
+                          setRoleSuccess('');
+                        }}
+                        disabled={roleSaving}
+                      >
+                        <option value="">Select current role</option>
+                        {(selectedStaff.roles || [])
+                          .filter(
+                            (role) =>
+                              role !== 'school_owner' && role !== 'school_admin'
+                          )
+                          .map((role) => (
+                            <option key={role} value={role}>
+                              {schoolRoleLabels[role] || role}
+                            </option>
+                          ))}
+                      </select>
+
+                      <select
+                        value={replacementRole}
+                        onChange={(event) => {
+                          setReplacementRole(event.target.value);
+                          setRoleError('');
+                          setRoleSuccess('');
+                        }}
+                        disabled={roleSaving || !currentRole}
+                        aria-label="Select replacement role"
+                      >
+                        <option value="">Select replacement role</option>
+                        {staffRoleOptions
+                          .filter(
+                            (role) =>
+                              role !== currentRole &&
+                              !(selectedStaff.roles || []).includes(role)
+                          )
+                          .map((role) => (
+                            <option key={role} value={role}>
+                              {schoolRoleLabels[role]}
+                            </option>
+                          ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRoleManagement('change')}
+                        disabled={roleSaving || !currentRole || !replacementRole}
+                      >
+                        {roleSaving ? 'Saving...' : 'Change role'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="staff-role-form">
+                    <label htmlFor="staff-remove-role">
+                      Remove an existing role
+                    </label>
+
+                    <div className="staff-role-controls">
+                      <select
+                        id="staff-remove-role"
+                        value={roleToRemove}
+                        onChange={(event) => {
+                          setRoleToRemove(event.target.value);
+                          setRoleError('');
+                          setRoleSuccess('');
+                        }}
+                        disabled={roleSaving}
+                      >
+                        <option value="">Select role to remove</option>
+
+                        {(selectedStaff.roles || [])
+                          .filter(
+                            (role) =>
+                              role !== 'school_owner' &&
+                              role !== 'school_admin'
+                          )
+                          .map((role) => (
+                            <option key={role} value={role}>
+                              {schoolRoleLabels[role] || role}
+                            </option>
+                          ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        className="staff-cancel-button"
+                        onClick={() => handleRoleManagement('remove')}
+                        disabled={roleSaving || !roleToRemove}
+                      >
+                        {roleSaving ? 'Saving...' : 'Remove role'}
+                      </button>
+                    </div>
+                  </div>
+
+                </>
+              )}
             </div>
 
             <div className="staff-details-actions">

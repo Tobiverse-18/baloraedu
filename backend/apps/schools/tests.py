@@ -7,6 +7,7 @@ from apps.schools.permission_registry import SCHOOL_PERMISSION_CHOICES
 
 from .models import School, SchoolMembership
 from .permissions import IsActiveSchoolMember
+from apps.staff.models import StaffProfile
 
 
 User = get_user_model()
@@ -315,6 +316,30 @@ class HasSchoolRoleTests(TestCase):
                 self.membership.status = SchoolMembership.Status.ACTIVE
                 self.membership.save()
 
+                if role in [
+                    SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.ACCOUNTANT,
+                    SchoolMembership.Role.TEACHER,
+                ]:
+                    staff_type = (
+                        StaffProfile.StaffType.NON_TEACHING
+                        if role == SchoolMembership.Role.ACCOUNTANT
+                        else StaffProfile.StaffType.TEACHING
+                    )
+
+                    StaffProfile.objects.update_or_create(
+                        school=self.school,
+                        user=self.user,
+                        defaults={
+                            "staff_number": "TEST-ROLE-001",
+                            "first_name": "Role",
+                            "last_name": "Tester",
+                            "job_title": role,
+                            "staff_type": staff_type,
+                            "status": StaffProfile.Status.ACTIVE,
+                        },
+                    )
+
                 self.assertTrue(
                     self.check_role_permission([role])
                 )
@@ -349,6 +374,26 @@ class HasSchoolPermissionTests(TestCase):
             status=SchoolMembership.Status.ACTIVE,
         )
 
+    def create_employee_profile(self, role):
+        staff_type = (
+            StaffProfile.StaffType.TEACHING
+            if role == SchoolMembership.Role.TEACHER
+            else StaffProfile.StaffType.NON_TEACHING
+        )
+
+        StaffProfile.objects.update_or_create(
+            school=self.school,
+            user=self.user,
+            defaults={
+                "staff_number": "FEATURE-TEST-001",
+                "first_name": "Feature",
+                "last_name": "Tester",
+                "job_title": role,
+                "staff_type": staff_type,
+                "status": StaffProfile.Status.ACTIVE,
+            },
+        )
+
     def check_feature_permission(self, required_permission):
         request = self.factory.get("/")
         request.user = self.user
@@ -370,6 +415,7 @@ class HasSchoolPermissionTests(TestCase):
     def test_accountant_can_manage_fees(self):
         self.membership.role = SchoolMembership.Role.ACCOUNTANT
         self.membership.save()
+        self.create_employee_profile(SchoolMembership.Role.ACCOUNTANT)
 
         self.assertTrue(
             self.check_feature_permission(
@@ -380,6 +426,7 @@ class HasSchoolPermissionTests(TestCase):
     def test_teacher_cannot_manage_staff(self):
         self.membership.role = SchoolMembership.Role.TEACHER
         self.membership.save()
+        self.create_employee_profile(SchoolMembership.Role.TEACHER)
 
         self.assertFalse(
             self.check_feature_permission(
@@ -459,8 +506,24 @@ class CustomSchoolPermissionTests(TestCase):
             status=SchoolMembership.Status.ACTIVE,
         )
 
-    def check_permission(self, required_permission):
-        request = self.factory.get("/")
+        StaffProfile.objects.create(
+            school=self.school,
+            user=self.user,
+            staff_number="CUSTOM-TEST-001",
+            first_name="Custom",
+            last_name="Permission",
+            job_title="Teacher",
+            staff_type=StaffProfile.StaffType.TEACHING,
+            status=StaffProfile.Status.ACTIVE,
+        )
+
+    def check_permission(self, required_permission, selected_role=None):
+        selected_role = selected_role or self.membership.role
+
+        request = self.factory.get(
+            "/",
+            HTTP_X_SCHOOL_ROLE=selected_role,
+        )
         request.user = self.user
 
         view = SimpleNamespace(
@@ -497,6 +560,109 @@ class CustomSchoolPermissionTests(TestCase):
     def test_default_role_permissions_apply_without_override(self):
         self.assertTrue(
             self.check_permission(SchoolPermissions.ATTENDANCE_MANAGE)
+        )
+
+    def test_staff_can_view_academics_but_cannot_manage_them(self):
+        SchoolMembership.objects.create(
+            school=self.school,
+            user=self.user,
+            role=SchoolMembership.Role.STAFF,
+            status=SchoolMembership.Status.ACTIVE,
+        )
+
+        self.assertTrue(
+            self.check_permission(
+                SchoolPermissions.ACADEMICS_VIEW,
+                selected_role=SchoolMembership.Role.STAFF,
+            )
+        )
+
+        self.assertFalse(
+            self.check_permission(
+                SchoolPermissions.ACADEMICS_MANAGE,
+                selected_role=SchoolMembership.Role.STAFF,
+            )
+        )
+
+        self.assertTrue(
+            self.check_permission(
+                SchoolPermissions.TIMETABLES_VIEW,
+                selected_role=SchoolMembership.Role.STAFF,
+            )
+        )
+
+    def create_principal_membership(self):
+        return SchoolMembership.objects.create(
+            school=self.school,
+            user=self.user,
+            role=SchoolMembership.Role.PRINCIPAL,
+            status=SchoolMembership.Status.ACTIVE,
+        )
+
+
+    def test_principal_permissions_apply_when_teacher_is_selected(self):
+        self.create_principal_membership()
+
+        self.assertTrue(
+            self.check_permission(
+                SchoolPermissions.STUDENTS_MANAGE,
+                selected_role=SchoolMembership.Role.TEACHER,
+            )
+        )
+
+
+    def test_principal_permissions_apply_when_principal_is_selected(self):
+        self.create_principal_membership()
+
+        self.assertTrue(
+            self.check_permission(
+                SchoolPermissions.STUDENTS_MANAGE,
+                selected_role=SchoolMembership.Role.PRINCIPAL,
+            )
+        )
+
+
+    def test_custom_denial_does_not_cancel_another_roles_default_permission(self):
+        SchoolMemberPermission.objects.create(
+            membership=self.membership,
+            permission=SchoolPermissions.ATTENDANCE_MANAGE,
+            is_granted=False,
+            assigned_by=self.user,
+        )
+
+        self.create_principal_membership()
+
+        self.assertTrue(
+            self.check_permission(
+                SchoolPermissions.ATTENDANCE_MANAGE,
+                selected_role=SchoolMembership.Role.TEACHER,
+            )
+        )
+
+
+    def test_custom_grant_does_not_leak_into_another_role(self):
+        self.membership.role = SchoolMembership.Role.STUDENT
+        self.membership.save(update_fields=["role"])
+
+        SchoolMemberPermission.objects.create(
+            membership=self.membership,
+            permission=SchoolPermissions.STUDENTS_MANAGE,
+            is_granted=True,
+            assigned_by=self.user,
+        )
+
+        parent_membership = SchoolMembership.objects.create(
+            school=self.school,
+            user=self.user,
+            role=SchoolMembership.Role.PARENT,
+            status=SchoolMembership.Status.ACTIVE,
+        )
+
+        self.assertFalse(
+            self.check_permission(
+                SchoolPermissions.STUDENTS_MANAGE,
+                selected_role=SchoolMembership.Role.PARENT,
+            )
         )
 
     def test_school_owner_retains_full_access(self):
@@ -564,6 +730,13 @@ class SchoolMemberPermissionAPITests(TestCase):
             last_name="Admin",
         )
 
+        self.it_admin = User.objects.create_user(
+            email="permissionitadmin@test.com",
+            password="TestPassword123!",
+            first_name="Permission",
+            last_name="IT Admin",
+        )
+
         self.teacher = User.objects.create_user(
             email="permissionteacher@test.com",
             password="TestPassword123!",
@@ -591,11 +764,40 @@ class SchoolMemberPermissionAPITests(TestCase):
             status=SchoolMembership.Status.ACTIVE,
         )
 
+        self.it_admin_membership = SchoolMembership.objects.create(
+            school=self.school,
+            user=self.it_admin,
+            role=SchoolMembership.Role.IT_ADMINISTRATOR,
+            status=SchoolMembership.Status.ACTIVE,
+        )
+
         self.teacher_membership = SchoolMembership.objects.create(
             school=self.school,
             user=self.teacher,
             role=SchoolMembership.Role.TEACHER,
             status=SchoolMembership.Status.ACTIVE,
+        )
+
+        StaffProfile.objects.create(
+            school=self.school,
+            user=self.it_admin,
+            staff_number="PERMISSION-IT-ADMIN-001",
+            first_name="Permission",
+            last_name="IT Admin",
+            job_title="IT Administrator",
+            staff_type=StaffProfile.StaffType.NON_TEACHING,
+            status=StaffProfile.Status.ACTIVE,
+        )
+
+        StaffProfile.objects.create(
+            school=self.school,
+            user=self.teacher,
+            staff_number="PERMISSION-TEACHER-001",
+            first_name="Permission",
+            last_name="Teacher",
+            job_title="Teacher",
+            staff_type=StaffProfile.StaffType.TEACHING,
+            status=StaffProfile.Status.ACTIVE,
         )
 
         self.list_url = reverse(
@@ -622,15 +824,27 @@ class SchoolMemberPermissionAPITests(TestCase):
             },
         )
 
-    def authenticate(self, user):
+    def authenticate(self, user, selected_role=None):
         self.client.force_authenticate(user=user)
 
+        memberships = SchoolMembership.objects.filter(
+            school=self.school,
+            user=user,
+            status=SchoolMembership.Status.ACTIVE,
+        )
 
-        def authenticate(self, user):
-            self.client.force_authenticate(user=user)
+        if selected_role:
+            membership = memberships.get(role=selected_role)
+        else:
+            membership = memberships.first()
 
-        def test_teacher_can_view_own_effective_permissions(self):
-            self.authenticate(self.teacher)
+        self.client.credentials(HTTP_X_SCHOOL_ROLE=membership.role)
+
+    def test_teacher_can_view_own_effective_permissions(self):
+            self.authenticate(
+                self.teacher,
+                SchoolMembership.Role.TEACHER,
+            )
 
             response = self.client.get(self.my_permissions_url)
 
@@ -649,8 +863,54 @@ class SchoolMemberPermissionAPITests(TestCase):
                 SchoolMembership.Role.TEACHER,
             )
 
+    def test_permissions_api_combines_active_role_defaults(self):
+        principal_membership = SchoolMembership.objects.create(
+            school=self.school,
+            user=self.teacher,
+            role=SchoolMembership.Role.PRINCIPAL,
+            status=SchoolMembership.Status.ACTIVE,
+        )
+
+        self.authenticate(
+            self.teacher,
+            SchoolMembership.Role.TEACHER,
+        )
+
+        response = self.client.get(
+            self.my_permissions_url,
+            HTTP_X_SCHOOL_ROLE=SchoolMembership.Role.TEACHER,
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.assertEqual(
+            response.data["role"],
+            SchoolMembership.Role.TEACHER,
+        )
+
+        permissions = {
+            item["permission"]: item
+            for item in response.data["permissions"]
+        }
+
+        self.assertTrue(
+            permissions[SchoolPermissions.STUDENTS_MANAGE]["default_access"]
+        )
+
+        self.assertTrue(
+            permissions[SchoolPermissions.STUDENTS_MANAGE]["effective_access"]
+        )
+
+        self.assertEqual(
+            response.data["membership_id"],
+            str(self.teacher_membership.id),
+        )
+
     def test_custom_permission_grant_is_reflected(self):
-        self.authenticate(self.teacher)
+        self.authenticate(
+            self.teacher,
+            SchoolMembership.Role.TEACHER,
+        )
 
         SchoolMemberPermission.objects.create(
             membership=self.teacher_membership,
@@ -680,7 +940,10 @@ class SchoolMemberPermissionAPITests(TestCase):
         )
 
     def test_custom_permission_denial_is_reflected(self):
-        self.authenticate(self.teacher)
+        self.authenticate(
+            self.teacher,
+            SchoolMembership.Role.TEACHER,
+        )
 
         SchoolMemberPermission.objects.create(
             membership=self.teacher_membership,
@@ -874,8 +1137,49 @@ class SchoolMemberPermissionAPITests(TestCase):
             ).exists()
         )
 
+    def test_it_administrator_can_remove_custom_permission(self):
+        self.authenticate(self.it_admin)
+
+        SchoolMemberPermission.objects.create(
+            membership=self.teacher_membership,
+            permission=SchoolPermissions.STUDENTS_MANAGE,
+            is_granted=True,
+            assigned_by=self.it_admin,
+        )
+
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertFalse(
+            SchoolMemberPermission.objects.filter(
+                membership=self.teacher_membership,
+                permission=SchoolPermissions.STUDENTS_MANAGE,
+            ).exists()
+        )
+
     def test_admin_can_manage_teacher_permissions(self):
         self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.list_url,
+            {
+                "permission": SchoolPermissions.STUDENTS_MANAGE,
+                "is_granted": True,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+        )
+
+    def test_it_administrator_can_manage_teacher_permissions(self):
+        self.authenticate(self.it_admin)
 
         response = self.client.post(
             self.list_url,
@@ -916,8 +1220,58 @@ class SchoolMemberPermissionAPITests(TestCase):
             status.HTTP_400_BAD_REQUEST,
         )
 
+    def test_it_administrator_cannot_modify_own_permissions(self):
+        self.authenticate(self.it_admin)
+
+        url = reverse(
+            "school_member_permissions",
+            kwargs={
+                "school_id": self.school.id,
+                "membership_id": self.it_admin_membership.id,
+            },
+        )
+
+        response = self.client.post(
+            url,
+            {
+                "permission": SchoolPermissions.STUDENTS_MANAGE,
+                "is_granted": True,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
     def test_admin_cannot_modify_owner_permissions(self):
         self.authenticate(self.admin)
+
+        url = reverse(
+            "school_member_permissions",
+            kwargs={
+                "school_id": self.school.id,
+                "membership_id": self.owner_membership.id,
+            },
+        )
+
+        response = self.client.post(
+            url,
+            {
+                "permission": SchoolPermissions.STUDENTS_MANAGE,
+                "is_granted": False,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_it_administrator_cannot_modify_owner_permissions(self):
+        self.authenticate(self.it_admin)
 
         url = reverse(
             "school_member_permissions",
@@ -980,8 +1334,50 @@ class SchoolMemberPermissionAPITests(TestCase):
             status.HTTP_400_BAD_REQUEST,
         )
 
+    def test_it_administrator_can_modify_school_admin_permissions(self):
+        self.authenticate(self.it_admin)
+
+        url = reverse(
+            "school_member_permissions",
+            kwargs={
+                "school_id": self.school.id,
+                "membership_id": self.admin_membership.id,
+            },
+        )
+
+        response = self.client.post(
+            url,
+            {
+                "permission": SchoolPermissions.STUDENTS_MANAGE,
+                "is_granted": False,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+        )
+
     def test_admin_cannot_assign_subscription_permission(self):
         self.authenticate(self.admin)
+
+        response = self.client.post(
+            self.list_url,
+            {
+                "permission": SchoolPermissions.SUBSCRIPTION_MANAGE,
+                "is_granted": True,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+    def test_it_administrator_cannot_assign_subscription_permission(self):
+        self.authenticate(self.it_admin)
 
         response = self.client.post(
             self.list_url,
@@ -1186,3 +1582,102 @@ class SchoolMemberPermissionAPITests(TestCase):
             response.status_code,
             status.HTTP_401_UNAUTHORIZED,
         )
+
+class MySchoolAccessStatusAPITests(TestCase):
+
+    def setUp(self):
+        self.client = APIClient()
+
+        self.user = User.objects.create_user(
+            email="accessstatus@test.com",
+            password="TestPassword123!",
+            first_name="Access",
+            last_name="Status",
+        )
+
+        self.school = School.objects.create(
+            name="Access Status Test School",
+            status=School.Status.ACTIVE,
+            created_by=self.user,
+        )
+
+        self.membership = SchoolMembership.objects.create(
+            school=self.school,
+            user=self.user,
+            role=SchoolMembership.Role.TEACHER,
+            status=SchoolMembership.Status.ACTIVE,
+        )
+
+        self.staff_profile = StaffProfile.objects.create(
+            school=self.school,
+            user=self.user,
+            staff_number="ACCESS-STATUS-001",
+            first_name="Access",
+            last_name="Status",
+            job_title="Teacher",
+            staff_type=StaffProfile.StaffType.TEACHING,
+            status=StaffProfile.Status.ACTIVE,
+        )
+
+        self.url = reverse(
+            "my-school-access-status",
+            kwargs={"school_id": self.school.id},
+        )
+
+        self.client.force_authenticate(user=self.user)
+
+    def test_active_employee_is_not_restricted(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data["restricted"])
+
+    def test_suspended_employee_is_restricted(self):
+        self.staff_profile.status = StaffProfile.Status.SUSPENDED
+        self.staff_profile.save()
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["restricted"])
+        self.assertEqual(response.data["reason"], "suspended")
+
+    def test_employee_on_leave_is_restricted(self):
+        self.staff_profile.status = StaffProfile.Status.ON_LEAVE
+        self.staff_profile.save()
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["restricted"])
+        self.assertEqual(response.data["reason"], "on_leave")
+
+    def test_terminated_employee_is_restricted(self):
+        self.staff_profile.status = StaffProfile.Status.TERMINATED
+        self.staff_profile.save()
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["restricted"])
+        self.assertEqual(response.data["reason"], "terminated")
+
+    def test_suspended_membership_is_restricted(self):
+        self.membership.status = SchoolMembership.Status.SUSPENDED
+        self.membership.save()
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["restricted"])
+        self.assertEqual(response.data["reason"], "membership_suspended")
+
+    def test_revoked_membership_is_restricted(self):
+        self.membership.status = SchoolMembership.Status.REVOKED
+        self.membership.save()
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data["restricted"])
+        self.assertEqual(response.data["reason"], "membership_revoked")

@@ -530,7 +530,7 @@ class SchoolMembershipApplicationAPITests(TestCase):
             StaffProfile.StaffType.TEACHING,
         )
 
-        self.assertEqual(staff_profile.job_title, "Teacher")
+        self.assertEqual(staff_profile.job_title, "")
         self.assertEqual(staff_profile.first_name, applicant.first_name)
         self.assertEqual(staff_profile.last_name, applicant.last_name)
 

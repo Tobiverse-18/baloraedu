@@ -5,6 +5,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.schools.models import School, SchoolMembership
+from apps.staff.models import StaffProfile
 from apps.students.models import (
     Student,
     Guardian,
@@ -54,12 +55,42 @@ class StudentAPITestBase(APITestCase):
         role,
         membership_status=SchoolMembership.Status.ACTIVE,
     ):
-        return SchoolMembership.objects.create(
+        membership = SchoolMembership.objects.create(
             school=school,
             user=user,
             role=role,
             status=membership_status,
         )
+
+        employee_roles = [
+            SchoolMembership.Role.PRINCIPAL,
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.TEACHER,
+            SchoolMembership.Role.STAFF,
+        ]
+
+        if role in employee_roles and membership_status == SchoolMembership.Status.ACTIVE:
+            staff_type = (
+                StaffProfile.StaffType.TEACHING
+                if role in [
+                    SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.TEACHER,
+                ]
+                else StaffProfile.StaffType.NON_TEACHING
+            )
+
+            StaffProfile.objects.create(
+                school=school,
+                user=user,
+                staff_number=f"STUDENT-EMP-{user.pk}",
+                first_name=user.first_name or "Test",
+                last_name=user.last_name or "User",
+                job_title=role,
+                staff_type=staff_type,
+                status=StaffProfile.Status.ACTIVE,
+            )
+
+        return membership
 
     def create_student(
         self,
@@ -166,7 +197,7 @@ class StudentListAPITests(StudentAPITestBase):
             status.HTTP_401_UNAUTHORIZED,
         )
 
-    def test_teacher_cannot_list_students(self):
+    def test_teacher_can_list_students(self):
         teacher = self.create_user("teacher@example.com")
 
         self.create_membership(
@@ -181,7 +212,7 @@ class StudentListAPITests(StudentAPITestBase):
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_403_FORBIDDEN,
+            status.HTTP_200_OK,
         )
 
     def test_parent_only_sees_linked_children(self):
@@ -322,7 +353,7 @@ class StudentCreateAPITests(StudentAPITestBase):
 
         self.assertEqual(student.school, self.school)
 
-    def test_accountant_cannot_register_students(self):
+    def test_accountant_can_register_students(self):
         accountant = self.create_user("accountant@example.com")
 
         self.create_membership(
@@ -346,7 +377,14 @@ class StudentCreateAPITests(StudentAPITestBase):
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_403_FORBIDDEN,
+            status.HTTP_201_CREATED,
+        )
+
+        self.assertTrue(
+            Student.objects.filter(
+                admission_number="ACCOUNT001",
+                school=self.school,
+            ).exists()
         )
 
     def test_parent_cannot_register_students(self):

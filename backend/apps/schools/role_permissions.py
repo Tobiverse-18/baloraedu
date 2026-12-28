@@ -48,6 +48,7 @@ ROLE_PERMISSIONS = {
         SchoolPermissions.SCHOOL_MANAGE_SETTINGS,
 
         SchoolPermissions.STAFF_VIEW,
+        SchoolPermissions.STAFF_DIRECTORY_VIEW,
         SchoolPermissions.STAFF_MANAGE,
 
         SchoolPermissions.STUDENTS_VIEW,
@@ -82,6 +83,7 @@ ROLE_PERMISSIONS = {
         SchoolPermissions.SCHOOL_VIEW_SETTINGS,
 
         SchoolPermissions.STAFF_VIEW,
+        SchoolPermissions.STAFF_DIRECTORY_VIEW,
 
         SchoolPermissions.STUDENTS_VIEW,
         SchoolPermissions.STUDENTS_MANAGE,
@@ -111,8 +113,11 @@ ROLE_PERMISSIONS = {
 
     SchoolMembership.Role.ACCOUNTANT: {
         SchoolPermissions.STUDENTS_VIEW,
+        SchoolPermissions.STUDENTS_MANAGE,
+        SchoolPermissions.TIMETABLES_VIEW,
         SchoolPermissions.GUARDIANS_VIEW,
         SchoolPermissions.ACADEMICS_VIEW,
+        SchoolPermissions.STAFF_DIRECTORY_VIEW,
 
         SchoolPermissions.CALENDAR_VIEW,
 
@@ -125,7 +130,9 @@ ROLE_PERMISSIONS = {
 
     SchoolMembership.Role.TEACHER: {
         SchoolPermissions.STUDENTS_VIEW,
+        SchoolPermissions.STUDENTS_MANAGE,
         SchoolPermissions.ACADEMICS_VIEW,
+        SchoolPermissions.STAFF_DIRECTORY_VIEW,
 
         SchoolPermissions.ATTENDANCE_VIEW,
         SchoolPermissions.ATTENDANCE_MANAGE,
@@ -139,6 +146,12 @@ ROLE_PERMISSIONS = {
     },
 
     SchoolMembership.Role.STAFF: {
+        SchoolPermissions.CALENDAR_VIEW,
+        SchoolPermissions.STAFF_DIRECTORY_VIEW,
+        SchoolPermissions.STUDENTS_VIEW,
+        SchoolPermissions.STUDENTS_MANAGE,
+        SchoolPermissions.TIMETABLES_VIEW,
+        SchoolPermissions.ACADEMICS_VIEW,
         SchoolPermissions.CALENDAR_VIEW,
     },
 
@@ -168,3 +181,26 @@ ROLE_PERMISSIONS = {
         SchoolPermissions.TIMETABLES_VIEW,
     },
 }
+
+# Additional leadership roles inherit Principal permissions.
+ROLE_PERMISSIONS[SchoolMembership.Role.HEADMASTER] = (
+    ROLE_PERMISSIONS[SchoolMembership.Role.PRINCIPAL].copy()
+)
+
+ROLE_PERMISSIONS[SchoolMembership.Role.HEADMISTRESS] = (
+    ROLE_PERMISSIONS[SchoolMembership.Role.PRINCIPAL].copy()
+)
+
+ROLE_PERMISSIONS[SchoolMembership.Role.HEAD_OF_SCHOOL] = (
+    ROLE_PERMISSIONS[SchoolMembership.Role.PRINCIPAL].copy()
+)
+
+ROLE_PERMISSIONS[SchoolMembership.Role.VICE_PRINCIPAL] = (
+    ROLE_PERMISSIONS[SchoolMembership.Role.PRINCIPAL].copy()
+)
+
+# IT Administrators receive full operational permissions,
+# but not subscription management or ownership privileges.
+ROLE_PERMISSIONS[SchoolMembership.Role.IT_ADMINISTRATOR] = (
+    ROLE_PERMISSIONS[SchoolMembership.Role.SCHOOL_ADMIN].copy()
+)

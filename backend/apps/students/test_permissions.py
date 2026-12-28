@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.test import TestCase
+from apps.staff.models import StaffProfile
 
 from apps.schools.models import (
     School,
@@ -47,12 +48,42 @@ class HasStudentPermissionTests(TestCase):
     ):
         user = self.create_user(email)
 
+        school = school or self.school
+
         membership = SchoolMembership.objects.create(
-            school=school or self.school,
+            school=school,
             user=user,
             role=role,
             status=status,
         )
+
+        employee_roles = [
+            SchoolMembership.Role.PRINCIPAL,
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.TEACHER,
+            SchoolMembership.Role.STAFF,
+        ]
+
+        if role in employee_roles and status == SchoolMembership.Status.ACTIVE:
+            staff_type = (
+                StaffProfile.StaffType.TEACHING
+                if role in [
+                    SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.TEACHER,
+                ]
+                else StaffProfile.StaffType.NON_TEACHING
+            )
+
+            StaffProfile.objects.create(
+                school=school,
+                user=user,
+                staff_number=f"STUDENT-PERM-{user.pk}",
+                first_name=user.first_name or "Test",
+                last_name=user.last_name or "User",
+                job_title=role,
+                staff_type=staff_type,
+                status=StaffProfile.Status.ACTIVE,
+            )
 
         return user, membership
 
@@ -259,13 +290,13 @@ class HasStudentPermissionTests(TestCase):
             self.check_permission(user, "GET")
         )
 
-    def test_accountant_cannot_manage_students_by_default(self):
+    def test_accountant_can_manage_students_by_default(self):
         user, membership = self.create_membership(
             "accountant-manage@example.com",
             SchoolMembership.Role.ACCOUNTANT,
         )
 
-        self.assertFalse(
+        self.assertTrue(
             self.check_permission(user, "POST")
         )
 
@@ -305,30 +336,24 @@ class HasStudentPermissionTests(TestCase):
 
     # Restricted roles
 
-    def test_teacher_is_denied_student_access(self):
+    def test_teacher_can_view_students(self):
         user, membership = self.create_membership(
             "teacher@example.com",
             SchoolMembership.Role.TEACHER,
         )
 
-        self.assertFalse(
+        self.assertTrue(
             self.check_permission(user, "GET")
         )
 
-    def test_teacher_is_denied_even_with_custom_view_permission(self):
+    def test_teacher_can_manage_students(self):
         user, membership = self.create_membership(
-            "teacher-custom-view@example.com",
+            "teacher-manage@example.com",
             SchoolMembership.Role.TEACHER,
         )
 
-        self.grant_custom_permission(
-            membership,
-            SchoolPermissions.STUDENTS_VIEW,
-            is_granted=True,
-        )
-
-        self.assertFalse(
-            self.check_permission(user, "GET")
+        self.assertTrue(
+            self.check_permission(user, "POST")
         )
 
     def test_parent_can_pass_student_view_permission_check(self):
@@ -350,6 +375,43 @@ class HasStudentPermissionTests(TestCase):
         self.assertTrue(
             self.check_permission(user, "GET")
         )
+
+    def test_parent_cannot_manage_students_even_with_custom_permission(self):
+        user, membership = self.create_membership(
+            "parent-manage@example.com",
+            SchoolMembership.Role.PARENT,
+        )
+
+        self.grant_custom_permission(
+            membership,
+            SchoolPermissions.STUDENTS_MANAGE,
+            is_granted=True,
+        )
+
+        for method in ("POST", "PUT", "PATCH"):
+            with self.subTest(method=method):
+                self.assertFalse(
+                    self.check_permission(user, method)
+                )
+
+
+    def test_student_cannot_manage_students_even_with_custom_permission(self):
+        user, membership = self.create_membership(
+            "student-manage@example.com",
+            SchoolMembership.Role.STUDENT,
+        )
+
+        self.grant_custom_permission(
+            membership,
+            SchoolPermissions.STUDENTS_MANAGE,
+            is_granted=True,
+        )
+
+        for method in ("POST", "PUT", "PATCH"):
+            with self.subTest(method=method):
+                self.assertFalse(
+                    self.check_permission(user, method)
+                )
 
     # HTTP method restrictions
 

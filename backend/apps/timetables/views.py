@@ -43,11 +43,18 @@ from .services import (
 MANAGEMENT_ROLES = (
     SchoolMembership.Role.SCHOOL_OWNER,
     SchoolMembership.Role.SCHOOL_ADMIN,
+    SchoolMembership.Role.HEADMASTER,
+    SchoolMembership.Role.HEADMISTRESS,
+    SchoolMembership.Role.HEAD_OF_SCHOOL,
     SchoolMembership.Role.PRINCIPAL,
+    SchoolMembership.Role.VICE_PRINCIPAL,
+    SchoolMembership.Role.IT_ADMINISTRATOR,
 )
 
 VIEW_ROLES = MANAGEMENT_ROLES + (
+    SchoolMembership.Role.ACCOUNTANT,
     SchoolMembership.Role.TEACHER,
+    SchoolMembership.Role.STAFF,
     SchoolMembership.Role.PARENT,
     SchoolMembership.Role.STUDENT,
 )
@@ -180,7 +187,11 @@ class TimetableAPIView(APIView):
             status=Timetable.Status.PUBLISHED,
         )
 
-        if membership.role == SchoolMembership.Role.TEACHER:
+        if membership.role in (
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.TEACHER,
+            SchoolMembership.Role.STAFF,
+        ):
             return queryset
 
         enrollments = StudentEnrollment.objects.filter(
@@ -516,12 +527,19 @@ class TimetableReturnToDraftView(TimetableAPIView):
         return Response(serializer.data)
 
 
+
 class TimetablePeriodListCreateView(APIView):
-    permission_classes = [HasTimetableManagementAccess]
+
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [HasTimetableViewAccess()]
+
+        return [HasTimetableManagementAccess()]
 
     def get(self, request, school_id):
         periods = TimetablePeriod.objects.filter(
             school_id=school_id,
+            is_active=True,
         ).order_by("order", "start_time")
 
         serializer = TimetablePeriodSerializer(
@@ -559,6 +577,7 @@ class TimetablePeriodListCreateView(APIView):
             output.data,
             status=status.HTTP_201_CREATED,
         )
+
 
 
 class TimetablePeriodDetailView(APIView):

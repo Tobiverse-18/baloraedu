@@ -51,9 +51,34 @@ const APPLICATION_ROLES = [
     description: 'Apply to join the school as a staff member.',
   },
   {
+    value: 'headmaster',
+    label: 'Headmaster',
+    description: 'Apply to join the school as headmaster.',
+  },
+  {
+    value: 'headmistress',
+    label: 'Headmistress',
+    description: 'Apply to join the school as headmistress.',
+  },
+  {
+    value: 'head_of_school',
+    label: 'Head of School',
+    description: 'Apply to join the school as head of school.',
+  },
+  {
     value: 'principal',
     label: 'Principal',
     description: 'Apply for a principal membership.',
+  },
+  {
+    value: 'vice_principal',
+    label: 'Vice Principal',
+    description: 'Apply to join the school as vice principal.',
+  },
+  {
+    value: 'it_administrator',
+    label: 'IT Administrator',
+    description: 'Apply to join the school as IT administrator.',
   },
   {
     value: 'accountant',

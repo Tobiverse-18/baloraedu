@@ -23,6 +23,7 @@ import TimetableBuilderPage from './pages/TimetableBuilderPage/TimetableBuilderP
 import AcceptInvitationPage from './pages/AcceptInvitationPage/AcceptInvitationPage';
 import MyApplicationsPage from './pages/MyApplicationsPage/MyApplicationsPage';
 import SchoolApplicationsPage from './pages/SchoolApplicationsPage/SchoolApplicationsPage';
+import SchoolInvitationPage from './pages/SchoolInvitationPage/SchoolInvitationPage';
 
 import PublicRoute from './routes/PublicRoute';
 import ProtectedRoute from './routes/ProtectedRoute';
@@ -43,6 +44,21 @@ function App() {
       <Route
         path="/school/:slug/login"
         element={<LoginPage schoolMode />}
+      />
+
+      <Route
+        path="/school/:slug/invitation"
+        element={<SchoolInvitationPage />}
+      />
+
+      <Route
+        path="/school/:slug/invitation/login"
+        element={<LoginPage invitationMode />}
+      />
+
+      <Route
+        path="/school/:slug/invitation/register"
+        element={<RegisterPage invitationMode />}
       />
 
       <Route

@@ -5,6 +5,7 @@ from rest_framework.permissions import BasePermission
 from .membership_context import (
     SchoolMembershipResolverError,
     SchoolRoleSelectionRequired,
+    get_accessible_school_memberships,
     resolve_school_membership,
 )
 from .models import School, SchoolMembership
@@ -39,6 +40,25 @@ def get_selected_membership(request, view):
 
     except (SchoolMembershipResolverError, NotFound):
         return None
+
+def get_user_school_memberships(request, view):
+    """
+    Return all active, accessible memberships belonging to the
+    authenticated user in the current school.
+
+    The selected membership still determines the workspace context.
+    This helper allows permissions from other active roles to count.
+    """
+
+    school_id = view.kwargs.get("school_id")
+
+    if not school_id:
+        return SchoolMembership.objects.none()
+
+    return get_accessible_school_memberships(
+        request.user,
+        school_id,
+    ).prefetch_related("custom_permissions")
 
 
 class IsActiveSchoolMember(BasePermission):
@@ -126,15 +146,6 @@ class HasSchoolRole(IsSchoolManagementMember):
         if not super().has_permission(request, view):
             return False
 
-        membership = getattr(
-            request,
-            "school_membership",
-            None,
-        )
-
-        if membership is None:
-            return False
-
         required_roles = getattr(
             view,
             "required_school_roles",
@@ -144,7 +155,11 @@ class HasSchoolRole(IsSchoolManagementMember):
         if not required_roles:
             return False
 
-        return membership.role in required_roles
+        memberships = get_user_school_memberships(request, view)
+
+        return memberships.filter(
+            role__in=required_roles,
+        ).exists()
 
 
 class HasSchoolPermission(IsActiveSchoolMember):
@@ -180,31 +195,59 @@ class HasSchoolPermission(IsActiveSchoolMember):
         if not required_permission:
             return False
 
-        membership = getattr(
+        selected_membership = getattr(
             request,
             "school_membership",
             None,
         )
 
-        if membership is None:
+        if selected_membership is None:
             return False
 
-        # School Owners retain full access.
-        if membership.role == SchoolMembership.Role.SCHOOL_OWNER:
-            return True
-
-        # Explicit custom permission takes priority.
-        custom_permission = membership.custom_permissions.filter(
-            permission=required_permission,
-        ).only("is_granted").first()
-
-        if custom_permission is not None:
-            return custom_permission.is_granted
-
-        # Fall back to the selected membership's default role permissions.
-        user_permissions = ROLE_PERMISSIONS.get(
-            membership.role,
-            set(),
+        memberships = list(
+            get_user_school_memberships(
+                request,
+                view,
+            )
         )
 
-        return required_permission in user_permissions
+        # An active School Owner membership grants full access.
+        if any(
+            item.role == SchoolMembership.Role.SCHOOL_OWNER
+            for item in memberships
+        ):
+            return True
+
+        # Check the selected membership's custom permission.
+        selected_custom = next(
+            (
+                item
+                for item in selected_membership.custom_permissions.all()
+                if item.permission == required_permission
+            ),
+            None,
+        )
+
+        selected_default_access = (
+            required_permission
+            in ROLE_PERMISSIONS.get(
+                selected_membership.role,
+                set(),
+            )
+        )
+
+        selected_access = (
+            selected_custom.is_granted
+            if selected_custom is not None
+            else selected_default_access
+        )
+
+        # Other active roles contribute their default permissions.
+        other_role_access = any(
+            required_permission
+            in ROLE_PERMISSIONS.get(item.role, set())
+            for item in memberships
+            if item.pk != selected_membership.pk
+        )
+
+        return selected_access or other_role_access

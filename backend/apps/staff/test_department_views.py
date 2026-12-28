@@ -6,7 +6,7 @@ from rest_framework.test import APITestCase
 from apps.schools.models import School, SchoolMembership
 from apps.schools.permission_registry import SchoolPermissions
 
-from apps.staff.models import StaffDepartment
+from apps.staff.models import StaffDepartment, StaffProfile
 
 from apps.schools.models import SchoolMembership
 
@@ -54,12 +54,42 @@ class StaffDepartmentAPITestBase(APITestCase):
         role,
         membership_status=SchoolMembership.Status.ACTIVE,
     ):
-        return SchoolMembership.objects.create(
+        membership = SchoolMembership.objects.create(
             school=school,
             user=user,
             role=role,
             status=membership_status,
         )
+
+        employee_roles = [
+            SchoolMembership.Role.PRINCIPAL,
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.TEACHER,
+            SchoolMembership.Role.STAFF,
+        ]
+
+        if role in employee_roles and membership_status == SchoolMembership.Status.ACTIVE:
+            staff_type = (
+                StaffProfile.StaffType.TEACHING
+                if role in [
+                    SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.TEACHER,
+                ]
+                else StaffProfile.StaffType.NON_TEACHING
+            )
+
+            StaffProfile.objects.create(
+                school=school,
+                user=user,
+                staff_number=f"DEPT-EMP-{user.pk}",
+                first_name=user.first_name or "Test",
+                last_name=user.last_name or "User",
+                job_title=role,
+                staff_type=staff_type,
+                status=StaffProfile.Status.ACTIVE,
+            )
+
+        return membership
 
     def create_department(
         self,

@@ -30,10 +30,15 @@ const APPLICATION_ROLES = [
   { value: 'teacher', label: 'Teacher' },
   { value: 'staff', label: 'Staff' },
   { value: 'principal', label: 'Principal' },
+  { value: 'headmaster', label: 'Headmaster' },
+  { value: 'headmistress', label: 'Headmistress' },
+  { value: 'head_of_school', label: 'Head of School' },
+  { value: 'vice_principal', label: 'Vice Principal' },
+  { value: 'it_administrator', label: 'IT Administrator' },
   { value: 'accountant', label: 'Accountant' },
 ];
 
-function RegisterPage({ schoolMode = false }) {
+function RegisterPage({ schoolMode = false, invitationMode = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { slug } = useParams();
@@ -43,7 +48,9 @@ function RegisterPage({ schoolMode = false }) {
   const hasPendingInvitation = Boolean(invitationStorage.getToken());
 
   const [school, setSchool] = useState(null);
-  const [schoolLoading, setSchoolLoading] = useState(schoolMode);
+  const [schoolLoading, setSchoolLoading] = useState(
+    schoolMode || invitationMode
+  );
   const [schoolError, setSchoolError] = useState('');
 
   const [selectedRole, setSelectedRole] = useState(
@@ -66,8 +73,9 @@ function RegisterPage({ schoolMode = false }) {
   const [loading, setLoading] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState('');
 
+  // Load school information for public registration and invitation registration.
   useEffect(() => {
-    if (!schoolMode || !slug) return;
+    if ((!schoolMode && !invitationMode) || !slug) return;
 
     let mounted = true;
 
@@ -81,7 +89,9 @@ function RegisterPage({ schoolMode = false }) {
         if (mounted) {
           setSchool(data);
 
-          if (!data.accepting_applications) {
+          // Public applications require applications to be enabled.
+          // Invitations do not depend on this setting.
+          if (schoolMode && !data.accepting_applications) {
             setSchoolError(
               'This school is currently not accepting membership applications.'
             );
@@ -105,21 +115,30 @@ function RegisterPage({ schoolMode = false }) {
     return () => {
       mounted = false;
     };
-  }, [schoolMode, slug]);
+  }, [schoolMode, invitationMode, slug]);
 
-  // Existing authenticated users should apply through the school profile,
-  // not attempt to create another account.
+  // Handle visitors who are already authenticated.
   useEffect(() => {
     if (
-      !schoolMode ||
       schoolLoading ||
       loading ||
-      !school ||
       !isAuthenticated ||
       recoveryMode
     ) {
       return;
     }
+
+    if (invitationMode) {
+      if (invitationStorage.getToken()) {
+        navigate('/accept-invitation', { replace: true });
+      } else {
+        navigate(`/school/${slug}/invitation`, { replace: true });
+      }
+
+      return;
+    }
+
+    if (!schoolMode || !school) return;
 
     navigate(`/school/${slug}`, {
       replace: true,
@@ -129,6 +148,7 @@ function RegisterPage({ schoolMode = false }) {
     });
   }, [
     schoolMode,
+    invitationMode,
     schoolLoading,
     loading,
     school,
@@ -191,6 +211,7 @@ function RegisterPage({ schoolMode = false }) {
       newErrors.terms = 'Please accept the terms to continue.';
     }
 
+    // Only public school applications require selecting a role.
     if (schoolMode) {
       const validRole = APPLICATION_ROLES.some(
         (role) => role.value === selectedRole
@@ -204,6 +225,11 @@ function RegisterPage({ schoolMode = false }) {
         newErrors.general =
           'This school is not currently accepting applications.';
       }
+    }
+
+    if (invitationMode && !invitationStorage.getToken()) {
+      newErrors.general =
+        'Your invitation link is missing or invalid. Please reopen the invitation link from your email.';
     }
 
     setErrors(newErrors);
@@ -236,8 +262,8 @@ function RegisterPage({ schoolMode = false }) {
       await authService.register(registrationData);
       accountCreated = true;
 
+      // Public school application registration.
       if (schoolMode) {
-        // Create the authenticated central BaloraEdu session.
         await login({
           email: registrationData.email,
           password: formData.password,
@@ -245,7 +271,6 @@ function RegisterPage({ schoolMode = false }) {
 
         signedIn = true;
 
-        // Submit a separate school membership application.
         await applicationService.apply(school.id, {
           requested_role: selectedRole,
         });
@@ -260,13 +285,26 @@ function RegisterPage({ schoolMode = false }) {
         return;
       }
 
+      // Invitation registration: create account, sign in, accept invitation.
+      if (invitationMode || invitationStorage.getToken()) {
+        await login({
+          email: registrationData.email,
+          password: formData.password,
+        });
+
+        signedIn = true;
+
+        navigate('/accept-invitation', { replace: true });
+        return;
+      }
+
+      // Ordinary BaloraEdu registration.
       navigate('/login', {
         replace: true,
         state: {
           from: location.state?.from,
-          message: hasPendingInvitation
-            ? 'Your account has been created successfully. Sign in with the invited email address to accept your school invitation.'
-            : 'Your account has been created successfully. You can now sign in.',
+          message:
+            'Your account has been created successfully. You can now sign in.',
         },
       });
     } catch (error) {
@@ -279,6 +317,25 @@ function RegisterPage({ schoolMode = false }) {
           general:
             'Your account was created successfully, but automatic sign-in could not be completed. Please use the school sign-in page to continue.',
         });
+      } else if (
+        (invitationMode || hasPendingInvitation) &&
+        accountCreated &&
+        !signedIn
+      ) {
+        navigate(
+          invitationMode
+            ? `/school/${slug}/invitation/login`
+            : '/login',
+          {
+            replace: true,
+            state: {
+              message:
+                'Your account was created, but automatic sign-in failed. Sign in using the invited email address to accept your school invitation.',
+            },
+          }
+        );
+
+        return;
       } else if (schoolMode && accountCreated && signedIn) {
         setRecoveryMode('application');
 
@@ -312,19 +369,27 @@ function RegisterPage({ schoolMode = false }) {
     }
   };
 
-  if (schoolMode && schoolLoading) {
+  if ((schoolMode || invitationMode) && schoolLoading) {
     return (
       <div className="app-loading">
         <LoaderCircle size={24} />
-        <p>Loading school registration...</p>
+        <p>
+          {invitationMode
+            ? 'Loading invitation registration...'
+            : 'Loading school registration...'}
+        </p>
       </div>
     );
   }
 
-  if (schoolMode && schoolError && !school) {
+  if ((schoolMode || invitationMode) && schoolError && !school) {
     return (
       <AuthLayout
-        title="School registration unavailable"
+        title={
+          invitationMode
+            ? 'Invitation registration unavailable'
+            : 'School registration unavailable'
+        }
         subtitle={schoolError}
       >
         <Link to="/" className="register-submit-button">
@@ -334,21 +399,22 @@ function RegisterPage({ schoolMode = false }) {
     );
   }
 
-  const pageTitle = schoolMode
+  const pageTitle = invitationMode
     ? `Join ${school?.name || 'your school'}`
-    : 'Create your account';
+    : schoolMode
+      ? `Join ${school?.name || 'your school'}`
+      : 'Create your account';
 
-  const pageSubtitle = schoolMode
-    ? 'Create your BaloraEdu account and submit your membership application.'
-    : hasPendingInvitation
-      ? 'Create your BaloraEdu account to continue with your school invitation.'
-      : 'Join BaloraEdu and get started with a smarter school management experience.';
+  const pageSubtitle = invitationMode
+    ? 'Create your BaloraEdu account to accept your school invitation.'
+    : schoolMode
+      ? 'Create your BaloraEdu account and submit your membership application.'
+      : hasPendingInvitation
+        ? 'Create your BaloraEdu account to continue with your school invitation.'
+        : 'Join BaloraEdu and get started with a smarter school management experience.';
 
   return (
-    <AuthLayout
-      title={pageTitle}
-      subtitle={pageSubtitle}
-    >
+    <AuthLayout title={pageTitle} subtitle={pageSubtitle}>
       <form className="register-form" onSubmit={handleSubmit} noValidate>
         {schoolMode && school && (
           <div className="register-invitation-notice" role="status">
@@ -364,16 +430,18 @@ function RegisterPage({ schoolMode = false }) {
           </div>
         )}
 
-        {!schoolMode && hasPendingInvitation && (
+        {(invitationMode || (!schoolMode && hasPendingInvitation)) && (
           <div className="register-invitation-notice" role="status">
             <Mail size={20} />
 
             <div>
-              <strong>You've been invited to join a school</strong>
+              <strong>
+                You've been invited to join {school?.name || 'a school'}
+              </strong>
               <p>
-                Register with the exact email address that received
-                your invitation. You'll sign in and accept the invitation
-                after creating your account.
+                Register with the exact email address that received your
+                invitation. After creating your account, you'll sign in
+                and accept the invitation.
               </p>
             </div>
           </div>
@@ -500,7 +568,7 @@ function RegisterPage({ schoolMode = false }) {
             required
           />
 
-          {hasPendingInvitation && !schoolMode && (
+          {(invitationMode || (!schoolMode && hasPendingInvitation)) && (
             <small>
               This must match the email address where you received
               the school invitation.
@@ -650,7 +718,11 @@ function RegisterPage({ schoolMode = false }) {
             </>
           ) : (
             <>
-              {schoolMode ? 'Create account and apply' : 'Create account'}
+              {invitationMode
+                ? 'Create account and accept invitation'
+                : schoolMode
+                  ? 'Create account and apply'
+                  : 'Create account'}
               <ArrowRight size={18} />
             </>
           )}
@@ -661,7 +733,13 @@ function RegisterPage({ schoolMode = false }) {
             Already have an account?
 
             <Link
-              to={schoolMode ? `/school/${slug}/login` : '/login'}
+              to={
+                invitationMode
+                  ? `/school/${slug}/invitation/login`
+                  : schoolMode
+                    ? `/school/${slug}/login`
+                    : '/login'
+              }
               state={{
                 from: location.state?.from,
                 requestedRole: selectedRole,

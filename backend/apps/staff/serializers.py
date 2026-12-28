@@ -91,6 +91,8 @@ class StaffProfileSerializer(serializers.ModelSerializer):
         allow_null=True,
     )
 
+    roles = serializers.SerializerMethodField()
+
     class Meta:
         model = StaffProfile
 
@@ -120,6 +122,7 @@ class StaffProfileSerializer(serializers.ModelSerializer):
             "notes",
             "created_at",
             "updated_at",
+            "roles",
         ]
 
         read_only_fields = [
@@ -143,6 +146,20 @@ class StaffProfileSerializer(serializers.ModelSerializer):
             )
 
         return fields
+
+    def get_roles(self, obj):
+        if not obj.user_id:
+            return []
+
+        return list(
+            SchoolMembership.objects.filter(
+                school_id=obj.school_id,
+                user_id=obj.user_id,
+                status=SchoolMembership.Status.ACTIVE,
+            )
+            .order_by("role")
+            .values_list("role", flat=True)
+        )
 
     def validate_staff_number(self, value):
         value = value.strip()
@@ -200,14 +217,7 @@ class StaffProfileSerializer(serializers.ModelSerializer):
         return value
 
     def validate_job_title(self, value):
-        value = value.strip()
-
-        if not value:
-            raise serializers.ValidationError(
-                "Job title is required."
-            )
-
-        return value
+        return value.strip()
 
     def validate(self, attrs):
         school = self.context.get("school")
@@ -282,12 +292,21 @@ class StaffProfileSerializer(serializers.ModelSerializer):
                 allowed_roles = [
                     SchoolMembership.Role.TEACHER,
                     SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.HEADMASTER,
+                    SchoolMembership.Role.HEADMISTRESS,
+                    SchoolMembership.Role.HEAD_OF_SCHOOL,
+                    SchoolMembership.Role.VICE_PRINCIPAL,
                 ]
             else:
                 allowed_roles = [
                     SchoolMembership.Role.SCHOOL_OWNER,
                     SchoolMembership.Role.SCHOOL_ADMIN,
+                    SchoolMembership.Role.HEADMASTER,
+                    SchoolMembership.Role.HEADMISTRESS,
+                    SchoolMembership.Role.HEAD_OF_SCHOOL,
                     SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.VICE_PRINCIPAL,
+                    SchoolMembership.Role.IT_ADMINISTRATOR,
                     SchoolMembership.Role.ACCOUNTANT,
                     SchoolMembership.Role.STAFF,
                 ]
@@ -360,6 +379,7 @@ class ClassTeacherAssignmentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ClassTeacherAssignment
+        validators = []
 
         fields = [
             "id",

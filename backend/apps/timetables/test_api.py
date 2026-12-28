@@ -4,6 +4,7 @@ from datetime import date, time
 from django.contrib.auth import get_user_model
 
 from rest_framework import status
+from apps.staff.models import StaffProfile
 from rest_framework.test import APIClient
 
 from apps.academics.models import SchoolClass
@@ -70,6 +71,36 @@ class TimetableAPITests(_TimetableTestBase):
             role=role,
             status=SchoolMembership.Status.ACTIVE,
         )
+
+        employee_roles = [
+            SchoolMembership.Role.PRINCIPAL,
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.TEACHER,
+            SchoolMembership.Role.STAFF,
+        ]
+
+        if role in employee_roles:
+            staff_type = (
+                StaffProfile.StaffType.TEACHING
+                if role in [
+                    SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.TEACHER,
+                ]
+                else StaffProfile.StaffType.NON_TEACHING
+            )
+
+            StaffProfile.objects.create(
+                school=school,
+                user=user,
+                staff_number=f"TIMETABLE-EMP-{user.pk}",
+                first_name=user.first_name or "Test",
+                last_name=user.last_name or "User",
+                job_title=role,
+                staff_type=staff_type,
+                status=StaffProfile.Status.ACTIVE,
+            )
+
+        return user, membership
 
         return user, membership
 
@@ -325,6 +356,29 @@ class TimetableAPITests(_TimetableTestBase):
             status.HTTP_403_FORBIDDEN,
         )
 
+    def test_accountant_and_staff_cannot_create_timetable(self):
+        for role in (
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.STAFF,
+        ):
+            with self.subTest(role=role):
+                user, _ = self.create_member(role)
+                self.authenticate(user)
+
+                response = self.client.post(
+                    self.base_url,
+                    {
+                        "school_class": str(self.timetable.school_class_id),
+                        "term": str(self.timetable.term_id),
+                    },
+                    format="json",
+                )
+
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
+
     # ---------------------------------------------------------
     # Role-based timetable visibility
     # ---------------------------------------------------------
@@ -378,7 +432,12 @@ class TimetableAPITests(_TimetableTestBase):
             returned_ids,
         )
 
-    def test_accountant_cannot_view_timetables(self):
+    def test_accountant_can_view_published_timetables(self):
+        self.add_entry()
+
+        self.timetable.status = "published"
+        self.timetable.save()
+
         user, _ = self.create_member(
             SchoolMembership.Role.ACCOUNTANT
         )
@@ -388,7 +447,43 @@ class TimetableAPITests(_TimetableTestBase):
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_403_FORBIDDEN,
+            status.HTTP_200_OK,
+        )
+
+        returned_ids = {
+            str(item["id"]) for item in response.data
+        }
+
+        self.assertIn(
+            str(self.timetable.pk),
+            returned_ids,
+        )
+
+    def test_staff_can_view_published_timetables(self):
+        self.add_entry()
+
+        self.timetable.status = "published"
+        self.timetable.save()
+
+        user, _ = self.create_member(
+            SchoolMembership.Role.STAFF
+        )
+        self.authenticate(user)
+
+        response = self.client.get(self.base_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        returned_ids = {
+            str(item["id"]) for item in response.data
+        }
+
+        self.assertIn(
+            str(self.timetable.pk),
+            returned_ids,
         )
 
     def test_parent_without_linked_children_sees_no_timetables(self):
@@ -774,6 +869,26 @@ class TimetableAPITests(_TimetableTestBase):
             status.HTTP_403_FORBIDDEN,
         )
 
+    def test_accountant_and_staff_cannot_create_timetable_entries(self):
+        for role in (
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.STAFF,
+        ):
+            with self.subTest(role=role):
+                user, _ = self.create_member(role)
+                self.authenticate(user)
+
+                response = self.client.post(
+                    f"{self.base_url}{self.timetable.pk}/entries/",
+                    {},
+                    format="json",
+                )
+
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
+
     def test_subject_name_is_required_for_entry_creation(self):
         user, _ = self.create_member(
             SchoolMembership.Role.SCHOOL_ADMIN
@@ -886,6 +1001,24 @@ class TimetableAPITests(_TimetableTestBase):
             response.status_code,
             status.HTTP_403_FORBIDDEN,
         )
+
+    def test_accountant_and_staff_cannot_publish_timetable(self):
+        for role in (
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.STAFF,
+        ):
+            with self.subTest(role=role):
+                user, _ = self.create_member(role)
+                self.authenticate(user)
+
+                response = self.client.post(
+                    f"{self.base_url}{self.timetable.pk}/publish/"
+                )
+
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
 
     def test_school_owner_can_publish_timetable(self):
         self.add_entry()
@@ -1229,6 +1362,34 @@ class TimetableConfigurationAPITests(_TimetableTestBase):
             status=SchoolMembership.Status.ACTIVE,
         )
 
+        employee_roles = [
+            SchoolMembership.Role.PRINCIPAL,
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.TEACHER,
+            SchoolMembership.Role.STAFF,
+        ]
+
+        if role in employee_roles:
+            staff_type = (
+                StaffProfile.StaffType.TEACHING
+                if role in [
+                    SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.TEACHER,
+                ]
+                else StaffProfile.StaffType.NON_TEACHING
+            )
+
+            StaffProfile.objects.create(
+                school=school,
+                user=user,
+                staff_number=f"TIMETABLE-EMP-{user.pk}",
+                first_name=user.first_name or "Test",
+                last_name=user.last_name or "User",
+                job_title=role,
+                staff_type=staff_type,
+                status=StaffProfile.Status.ACTIVE,
+            )
+
         return user, membership
 
     def authenticate(self, user):
@@ -1565,7 +1726,7 @@ class TimetableConfigurationAPITests(_TimetableTestBase):
     # Role and permission restrictions
     # ---------------------------------------------------------
 
-    def test_teacher_cannot_manage_periods(self):
+    def test_teacher_can_view_periods(self):
         user, _ = self.create_member(
             SchoolMembership.Role.TEACHER,
         )
@@ -1575,7 +1736,7 @@ class TimetableConfigurationAPITests(_TimetableTestBase):
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_403_FORBIDDEN,
+            status.HTTP_200_OK
         )
 
     def test_parent_cannot_manage_classrooms(self):
@@ -1627,7 +1788,18 @@ class TimetableConfigurationAPITests(_TimetableTestBase):
 
         self.authenticate(user)
 
-        response = self.client.get(self.periods_url)
+        response = self.client.post(
+            self.periods_url,
+            {
+                "name": "Restricted Period",
+                "period_type": "lesson",
+                "start_time": "10:30:00",
+                "end_time": "11:30:00",
+                "order": 4,
+                "is_active": True,
+            },
+            format="json",
+        )
 
         self.assertEqual(
             response.status_code,

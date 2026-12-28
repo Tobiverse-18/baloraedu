@@ -104,7 +104,12 @@ class SchoolMembership(models.Model):
     class Role(models.TextChoices):
         SCHOOL_OWNER = "school_owner", "School Owner"
         SCHOOL_ADMIN = "school_admin", "School Admin"
+        HEADMASTER = "headmaster", "Headmaster"
+        HEADMISTRESS = "headmistress", "Headmistress"
+        HEAD_OF_SCHOOL = "head_of_school", "Head of School"
         PRINCIPAL = "principal", "Principal"
+        VICE_PRINCIPAL = "vice_principal", "Vice Principal"
+        IT_ADMINISTRATOR = "it_administrator", "IT Administrator"
         ACCOUNTANT = "accountant", "Accountant"
         TEACHER = "teacher", "Teacher"
         STAFF = "staff", "Staff"
@@ -362,6 +367,11 @@ class SchoolMembershipApplication(models.Model):
 
     class RequestedRole(models.TextChoices):
         PRINCIPAL = "principal", "Principal"
+        HEADMASTER = "headmaster", "Headmaster"
+        HEADMISTRESS = "headmistress", "Headmistress"
+        HEAD_OF_SCHOOL = "head_of_school", "Head of School"
+        VICE_PRINCIPAL = "vice_principal", "Vice Principal"
+        IT_ADMINISTRATOR = "it_administrator", "IT Administrator"
         ACCOUNTANT = "accountant", "Accountant"
         TEACHER = "teacher", "Teacher"
         STAFF = "staff", "Staff"

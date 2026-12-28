@@ -14,6 +14,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from .membership_context import get_accessible_school_memberships
 
 from .models import (
     School,
@@ -24,9 +25,11 @@ from .models import (
 )
 
 from .permissions import (
+    HasSchoolPermission,
+    HasSchoolRole,
     IsActiveSchoolMember,
     IsSchoolManagementMember,
-    HasSchoolRole,
+    get_user_school_memberships,
 )
 
 from .role_permissions import ROLE_PERMISSIONS
@@ -52,14 +55,75 @@ class UserSchoolMembershipListView(generics.ListAPIView):
 
     def get_queryset(self):
         return (
-            SchoolMembership.objects
+            get_accessible_school_memberships(self.request.user)
             .select_related("school")
-            .filter(
-                user=self.request.user,
-                status=SchoolMembership.Status.ACTIVE,
-            )
             .order_by("-created_at")
         )
+
+class MySchoolAccessStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, school_id):
+        from apps.staff.models import StaffProfile
+
+        school = get_object_or_404(School, id=school_id)
+
+        employee_roles = [
+            SchoolMembership.Role.HEADMASTER,
+            SchoolMembership.Role.HEADMISTRESS,
+            SchoolMembership.Role.HEAD_OF_SCHOOL,
+            SchoolMembership.Role.PRINCIPAL,
+            SchoolMembership.Role.VICE_PRINCIPAL,
+            SchoolMembership.Role.IT_ADMINISTRATOR,
+            SchoolMembership.Role.ACCOUNTANT,
+            SchoolMembership.Role.TEACHER,
+            SchoolMembership.Role.STAFF,
+        ]
+
+        membership = SchoolMembership.objects.filter(
+            user=request.user,
+            school=school,
+            role__in=employee_roles,
+        ).first()
+
+        if not membership:
+            return Response({"restricted": False})
+
+        staff_profile = StaffProfile.objects.filter(
+            user=request.user,
+            school=school,
+        ).first()
+
+        if not staff_profile:
+            return Response({"restricted": False})
+
+        if staff_profile.status != StaffProfile.Status.ACTIVE:
+            return Response({
+                "restricted": True,
+                "reason": staff_profile.status,
+                "school": {
+                    "id": str(school.id),
+                    "name": school.name,
+                    "slug": school.slug,
+                },
+            })
+
+        if membership.status == SchoolMembership.Status.SUSPENDED:
+            reason = "membership_suspended"
+        elif membership.status == SchoolMembership.Status.REVOKED:
+            reason = "membership_revoked"
+        else:
+            return Response({"restricted": False})
+
+        return Response({
+            "restricted": True,
+            "reason": reason,
+            "school": {
+                "id": str(school.id),
+                "name": school.name,
+                "slug": school.slug,
+            },
+        })
 
 
 class SchoolWorkspaceView(APIView):
@@ -106,46 +170,71 @@ class MySchoolPermissionsView(APIView):
             None,
         )
 
-        if (
-            membership is None
-            or str(membership.school_id) != str(school_id)
-        ):
+        if membership is None or str(membership.school_id) != str(school_id):
             return Response(
-                {
-                    "detail": "No active school membership was selected."
-                },
-                status=status.HTTP_403_FORBIDDEN,
+                {"detail": "Active school membership required."},
+                status=403,
             )
 
+        memberships = list(
+            get_user_school_memberships(request, self)
+        )
+
+        # Check whether any active role is School Owner.
+        owner_access = any(
+            item.role == SchoolMembership.Role.SCHOOL_OWNER
+            for item in memberships
+        )
+
+        # Load custom permissions belonging only to the selected role.
         custom_permissions = {
             item.permission: item
             for item in membership.custom_permissions.all()
         }
 
-        default_permissions = ROLE_PERMISSIONS.get(
-            membership.role,
-            set(),
-        )
-
         permissions = []
 
         for permission, label in SCHOOL_PERMISSION_CHOICES:
-            custom = custom_permissions.get(permission)
-            default_access = permission in default_permissions
+            selected_custom = custom_permissions.get(permission)
 
-            if membership.role == SchoolMembership.Role.SCHOOL_OWNER:
+            selected_default_access = (
+                permission
+                in ROLE_PERMISSIONS.get(membership.role, set())
+            )
+
+            other_role_default_access = any(
+                permission in ROLE_PERMISSIONS.get(item.role, set())
+                for item in memberships
+                if item.pk != membership.pk
+            )
+
+            default_access = (
+                selected_default_access
+                or other_role_default_access
+            )
+
+            if owner_access:
                 effective_access = True
-            elif custom is not None:
-                effective_access = custom.is_granted
             else:
-                effective_access = default_access
+                selected_access = (
+                    selected_custom.is_granted
+                    if selected_custom is not None
+                    else selected_default_access
+                )
+
+                effective_access = (
+                    selected_access
+                    or other_role_default_access
+                )
 
             permissions.append({
                 "permission": permission,
                 "label": label,
                 "default_access": default_access,
                 "custom_override": (
-                    custom.is_granted if custom else None
+                    selected_custom.is_granted
+                    if selected_custom is not None
+                    else None
                 ),
                 "effective_access": effective_access,
             })
@@ -168,6 +257,7 @@ class SchoolMemberPermissionListCreateView(APIView):
     required_school_roles = (
         SchoolMembership.Role.SCHOOL_OWNER,
         SchoolMembership.Role.SCHOOL_ADMIN,
+        SchoolMembership.Role.IT_ADMINISTRATOR,
     )
 
     def get_actor_membership(self):
@@ -297,6 +387,7 @@ class SchoolMemberPermissionDetailView(APIView):
     required_school_roles = (
         SchoolMembership.Role.SCHOOL_OWNER,
         SchoolMembership.Role.SCHOOL_ADMIN,
+        SchoolMembership.Role.IT_ADMINISTRATOR,
     )
 
     def delete(self, request, school_id, membership_id, permission):
@@ -365,6 +456,7 @@ class SchoolInvitationListCreateView(APIView):
     required_school_roles = (
         SchoolMembership.Role.SCHOOL_OWNER,
         SchoolMembership.Role.SCHOOL_ADMIN,
+        SchoolMembership.Role.IT_ADMINISTRATOR,
     )
 
     def get_actor_membership(self):
@@ -460,7 +552,8 @@ class SchoolInvitationListCreateView(APIView):
 
             invitation_url = (
                 f"{settings.FRONTEND_URL.rstrip('/')}"
-                f"/accept-invitation?token={raw_token}"
+                f"/school/{invitation.school.slug}/invitation"
+                f"?token={raw_token}"
             )
 
             message = (
@@ -518,6 +611,7 @@ class SchoolInvitationRevokeView(APIView):
     required_school_roles = (
         SchoolMembership.Role.SCHOOL_OWNER,
         SchoolMembership.Role.SCHOOL_ADMIN,
+        SchoolMembership.Role.IT_ADMINISTRATOR,
     )
 
     def delete(self, request, school_id, invitation_id):
@@ -626,6 +720,45 @@ class AcceptSchoolInvitationView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+            # Employee roles require a StaffProfile.
+            employee_roles = (
+                SchoolMembership.Role.TEACHER,
+                SchoolMembership.Role.PRINCIPAL,
+                SchoolMembership.Role.HEADMASTER,
+                SchoolMembership.Role.HEADMISTRESS,
+                SchoolMembership.Role.HEAD_OF_SCHOOL,
+                SchoolMembership.Role.VICE_PRINCIPAL,
+                SchoolMembership.Role.IT_ADMINISTRATOR,
+                SchoolMembership.Role.ACCOUNTANT,
+                SchoolMembership.Role.STAFF,
+            )
+
+            staff_profile = None
+
+            if invitation.role in employee_roles:
+                from apps.staff.models import StaffProfile
+
+                staff_profile = StaffProfile.objects.filter(
+                    school=invitation.school,
+                    user=request.user,
+                ).first()
+
+                if staff_profile is None:
+                    first_name = (request.user.first_name or "").strip()
+                    last_name = (request.user.last_name or "").strip()
+
+                    if not first_name or not last_name:
+                        return Response(
+                            {
+                                "detail": (
+                                    "Please complete your first and last "
+                                    "name in your BaloraEdu account before "
+                                    "accepting this staff invitation."
+                                )
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+
             membership, created = SchoolMembership.objects.get_or_create(
                 school=invitation.school,
                 user=request.user,
@@ -673,6 +806,49 @@ class AcceptSchoolInvitationView(APIView):
                             "updated_at",
                         ]
                     )
+
+            # Create the employee profile after the membership
+            # becomes active, because StaffProfile validates membership.
+            if (
+                invitation.role in employee_roles
+                and staff_profile is None
+            ):
+                teaching_roles = (
+                    SchoolMembership.Role.TEACHER,
+                    SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.HEADMASTER,
+                    SchoolMembership.Role.HEADMISTRESS,
+                    SchoolMembership.Role.HEAD_OF_SCHOOL,
+                    SchoolMembership.Role.VICE_PRINCIPAL,
+                )
+
+                staff_type = (
+                    StaffProfile.StaffType.TEACHING
+                    if invitation.role in teaching_roles
+                    else StaffProfile.StaffType.NON_TEACHING
+                )
+
+                while True:
+                    staff_number = (
+                        f"STF-{secrets.token_hex(5).upper()}"
+                    )
+
+                    if not StaffProfile.objects.filter(
+                        school=invitation.school,
+                        staff_number__iexact=staff_number,
+                    ).exists():
+                        break
+
+                staff_profile = StaffProfile.objects.create(
+                    school=invitation.school,
+                    staff_number=staff_number,
+                    first_name=request.user.first_name.strip(),
+                    last_name=request.user.last_name.strip(),
+                    email=request.user.email.strip(),
+                    staff_type=staff_type,
+                    job_title="",
+                    user=request.user,
+                )
 
             invitation.status = SchoolInvitation.Status.ACCEPTED
             invitation.accepted_at = timezone.now()
@@ -756,6 +932,7 @@ class SchoolMembershipApplicationManagementView(APIView):
     required_school_roles = (
         SchoolMembership.Role.SCHOOL_OWNER,
         SchoolMembership.Role.SCHOOL_ADMIN,
+        SchoolMembership.Role.IT_ADMINISTRATOR,
     )
 
     def get(self, request, school_id):
@@ -937,19 +1114,16 @@ class SchoolMembershipApplicationManagementView(APIView):
                     application.requested_role in employee_roles
                     and staff_profile is None
                 ):
-                    staff_type = (
-                        StaffProfile.StaffType.TEACHING
-                        if application.requested_role
-                        == SchoolMembership.Role.TEACHER
-                        else StaffProfile.StaffType.NON_TEACHING
+                    teaching_roles = (
+                        SchoolMembership.Role.TEACHER,
+                        SchoolMembership.Role.PRINCIPAL,
                     )
 
-                    job_titles = {
-                        SchoolMembership.Role.TEACHER: "Teacher",
-                        SchoolMembership.Role.PRINCIPAL: "Principal",
-                        SchoolMembership.Role.ACCOUNTANT: "Accountant",
-                        SchoolMembership.Role.STAFF: "Staff",
-                    }
+                    staff_type = (
+                        StaffProfile.StaffType.TEACHING
+                        if application.requested_role in teaching_roles
+                        else StaffProfile.StaffType.NON_TEACHING
+                    )
 
                     # Generate a unique staff number within this school.
                     while True:
@@ -970,7 +1144,7 @@ class SchoolMembershipApplicationManagementView(APIView):
                         last_name=application.applicant.last_name.strip(),
                         email=application.applicant.email.strip(),
                         staff_type=staff_type,
-                        job_title=job_titles[application.requested_role],
+                        job_title="",
                         user=application.applicant,
                     )
 

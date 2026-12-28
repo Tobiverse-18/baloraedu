@@ -1,8 +1,6 @@
-
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight,
   CheckCircle2,
   LoaderCircle,
   MailCheck,
@@ -20,7 +18,12 @@ import './AcceptInvitationPage.css';
 function AcceptInvitationPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, loading: authLoading } = useAuth();
+
+  const {
+    isAuthenticated,
+    loading: authLoading,
+    logout,
+  } = useAuth();
 
   const [token, setToken] = useState(() => {
     const urlToken = new URLSearchParams(location.search).get('token');
@@ -29,6 +32,7 @@ function AcceptInvitationPage() {
   });
 
   const [submitting, setSubmitting] = useState(false);
+  const [switchingAccount, setSwitchingAccount] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
 
@@ -39,7 +43,6 @@ function AcceptInvitationPage() {
       invitationStorage.setToken(urlToken);
       setToken(urlToken);
 
-      // Remove the invitation token from the visible URL.
       navigate('/accept-invitation', { replace: true });
     }
   }, [location.search, navigate]);
@@ -69,10 +72,26 @@ function AcceptInvitationPage() {
       setError(
         responseData?.detail ||
         responseData?.token?.[0] ||
-        'We could not accept this invitation. Please try again.'
+        'We could not accept this invitation. Please check your account and try again.'
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSwitchAccount = async () => {
+    try {
+      setSwitchingAccount(true);
+      setError('');
+
+      await logout();
+    } catch {
+      // logout() clears local authentication tokens in its finally block.
+    } finally {
+      setSwitchingAccount(false);
+
+      // The invitation token remains in invitationStorage.
+      navigate('/login', { replace: true });
     }
   };
 
@@ -86,11 +105,7 @@ function AcceptInvitationPage() {
 
   return (
     <AuthLayout
-      title={
-        result
-          ? 'Invitation accepted'
-          : 'You have been invited'
-      }
+      title={result ? 'Invitation accepted' : 'You have been invited'}
       subtitle={
         result
           ? 'Your school membership is now active.'
@@ -119,7 +134,9 @@ function AcceptInvitationPage() {
 
               <div>
                 <span>Assigned role</span>
-                <strong>{result.membership.role.replaceAll('_', ' ')}</strong>
+                <strong>
+                  {result.membership.role.replaceAll('_', ' ')}
+                </strong>
               </div>
 
               <div>
@@ -130,11 +147,9 @@ function AcceptInvitationPage() {
 
             <button
               type="button"
-              className="invitation-primary-button"
               onClick={() => navigate('/schools', { replace: true })}
             >
               Continue to BaloraEdu
-              <ArrowRight size={18} />
             </button>
           </>
         ) : !token ? (
@@ -145,14 +160,12 @@ function AcceptInvitationPage() {
 
             <h3>Invitation link unavailable</h3>
 
-            <p className="invitation-description">
-              We couldn't find an invitation token. Please open
-              the invitation link from your email.
+            <p>
+              We couldn't find an invitation token.
+              Please open the invitation link from your email.
             </p>
 
-            <Link to="/schools" className="invitation-secondary-link">
-              Go to BaloraEdu
-            </Link>
+            <Link to="/">Go to BaloraEdu</Link>
           </>
         ) : (
           <>
@@ -162,7 +175,7 @@ function AcceptInvitationPage() {
 
             <h3>Join your school</h3>
 
-            <p className="invitation-description">
+            <p>
               You've received an invitation to become a member
               of a school on BaloraEdu.
             </p>
@@ -175,27 +188,44 @@ function AcceptInvitationPage() {
             )}
 
             {isAuthenticated ? (
-              <button
-                type="button"
-                className="invitation-primary-button"
-                onClick={handleAcceptInvitation}
-                disabled={submitting}
-              >
-                {submitting ? (
-                  <>
-                    <LoaderCircle
-                      size={18}
-                      className="invitation-spinner"
-                    />
-                    Accepting invitation...
-                  </>
-                ) : (
-                  <>
-                    Accept invitation
-                    <ArrowRight size={18} />
-                  </>
-                )}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleAcceptInvitation}
+                  disabled={submitting || switchingAccount}
+                >
+                  {submitting ? (
+                    <>
+                      <LoaderCircle size={18} className="spin" />
+                      Accepting invitation...
+                    </>
+                  ) : (
+                    'Accept invitation'
+                  )}
+                </button>
+
+                <div className="invitation-auth-notice">
+                  <ShieldCheck size={19} />
+                  <span>
+                    Make sure you're signed in with the email
+                    address that received this invitation.
+                  </span>
+                </div>
+
+                <p>
+                  Using a different account?
+                </p>
+
+                <button
+                  type="button"
+                  onClick={handleSwitchAccount}
+                  disabled={submitting || switchingAccount}
+                >
+                  {switchingAccount
+                    ? 'Signing out...'
+                    : 'Sign out and switch account'}
+                </button>
+              </>
             ) : (
               <>
                 <div className="invitation-auth-notice">
@@ -206,17 +236,15 @@ function AcceptInvitationPage() {
                   </span>
                 </div>
 
-                <Link
-                  to="/login"
-                  className="invitation-primary-button"
-                >
+                <Link to="/login">
                   Sign in to accept
-                  <ArrowRight size={18} />
                 </Link>
 
-                <p className="invitation-register-prompt">
+                <p>
                   New to BaloraEdu?{' '}
-                  <Link to="/register">Create an account</Link>
+                  <Link to="/register">
+                    Create an account
+                  </Link>
                 </p>
               </>
             )}

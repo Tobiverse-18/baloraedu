@@ -12,8 +12,10 @@ class HasStudentPermission(BasePermission):
     """
     Controls access to student records within a school.
 
-    Teachers are denied student management access regardless
-    of custom permissions.
+    Staff can view and manage student records according to
+    their effective school permissions.
+
+    Parents and students have read-only access.
     """
 
     message = "You do not have permission to access student records."
@@ -25,6 +27,21 @@ class HasStudentPermission(BasePermission):
         if not view.kwargs.get("school_id"):
             return False
 
+        if not IsActiveSchoolMember().has_permission(request, view):
+            return False
+
+        membership = getattr(request, "school_membership", None)
+
+        if membership is None:
+            return False
+
+        if membership.role in (
+            SchoolMembership.Role.PARENT,
+            SchoolMembership.Role.STUDENT,
+        ):
+            if request.method not in SAFE_METHODS:
+                return False
+
         if request.method in SAFE_METHODS:
             required_permission = SchoolPermissions.STUDENTS_VIEW
         elif request.method in ("POST", "PUT", "PATCH"):
@@ -34,18 +51,7 @@ class HasStudentPermission(BasePermission):
 
         view.required_school_permission = required_permission
 
-        if not HasSchoolPermission().has_permission(request, view):
-            return False
-
-        membership = getattr(request, "school_membership", None)
-
-        if membership is None:
-            return False
-
-        if membership.role == SchoolMembership.Role.TEACHER:
-            return False
-
-        return True
+        return HasSchoolPermission().has_permission(request, view)
 
 
 

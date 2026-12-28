@@ -171,7 +171,11 @@ class StaffProfile(models.Model):
         related_name="staff_members",
     )
 
-    job_title = models.CharField(max_length=100)
+    job_title = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+    )
 
     employment_type = models.CharField(
         max_length=20,
@@ -300,13 +304,22 @@ class StaffProfile(models.Model):
                 allowed_roles = [
                     SchoolMembership.Role.TEACHER,
                     SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.HEADMASTER,
+                    SchoolMembership.Role.HEADMISTRESS,
+                    SchoolMembership.Role.HEAD_OF_SCHOOL,
+                    SchoolMembership.Role.VICE_PRINCIPAL,
                 ]
 
             else:
                 allowed_roles = [
                     SchoolMembership.Role.SCHOOL_OWNER,
                     SchoolMembership.Role.SCHOOL_ADMIN,
+                    SchoolMembership.Role.HEADMASTER,
+                    SchoolMembership.Role.HEADMISTRESS,
+                    SchoolMembership.Role.HEAD_OF_SCHOOL,
                     SchoolMembership.Role.PRINCIPAL,
+                    SchoolMembership.Role.VICE_PRINCIPAL,
+                    SchoolMembership.Role.IT_ADMINISTRATOR,
                     SchoolMembership.Role.ACCOUNTANT,
                     SchoolMembership.Role.STAFF,
                 ]

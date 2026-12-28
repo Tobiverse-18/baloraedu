@@ -1,4 +1,3 @@
-
 import hashlib
 import re
 from datetime import timedelta
@@ -11,6 +10,7 @@ from django.utils import timezone
 
 from rest_framework import status
 from rest_framework.test import APIClient
+from apps.staff.models import StaffProfile
 
 from apps.accounts.models import User
 from apps.schools.models import (
@@ -48,6 +48,26 @@ class SchoolInvitationAPITests(TestCase):
             user=self.owner,
             role=SchoolMembership.Role.SCHOOL_OWNER,
             status=SchoolMembership.Status.ACTIVE,
+        )
+
+        self.it_admin = self.create_user("invitation_it_admin@test.com")
+
+        SchoolMembership.objects.create(
+            school=self.school,
+            user=self.it_admin,
+            role=SchoolMembership.Role.IT_ADMINISTRATOR,
+            status=SchoolMembership.Status.ACTIVE,
+        )
+
+        StaffProfile.objects.create(
+            school=self.school,
+            user=self.it_admin,
+            staff_number="INVITATION-IT-ADMIN-001",
+            first_name="Invitation",
+            last_name="IT Admin",
+            job_title="IT Administrator",
+            staff_type=StaffProfile.StaffType.NON_TEACHING,
+            status=StaffProfile.Status.ACTIVE,
         )
 
         self.create_url = reverse(
@@ -101,7 +121,7 @@ class SchoolInvitationAPITests(TestCase):
         message = mail.outbox[0].body
 
         match = re.search(
-            r"/accept-invitation\?token=([^\s]+)",
+            r"/school/[^/\s]+/invitation\?token=([^\s]+)",
             message,
         )
 
@@ -152,6 +172,33 @@ class SchoolInvitationAPITests(TestCase):
         self.assertIn(
             "Invitation Test School",
             mail.outbox[0].body,
+        )
+
+    def test_it_administrator_can_invite_school_admin(self):
+        it_admin = self.it_admin
+
+        self.authenticate(it_admin)
+
+        response = self.client.post(
+            self.create_url,
+            {
+                "email": "newadmin@test.com",
+                "role": SchoolMembership.Role.SCHOOL_ADMIN,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+        )
+
+        self.assertTrue(
+            SchoolInvitation.objects.filter(
+                school=self.school,
+                email="newadmin@test.com",
+                role=SchoolMembership.Role.SCHOOL_ADMIN,
+            ).exists()
         )
 
     def test_invitation_email_is_normalised(self):
@@ -332,6 +379,21 @@ class SchoolInvitationAPITests(TestCase):
             "invitee@test.com",
         )
 
+    def test_it_administrator_can_list_school_invitations(self):
+        self.create_invitation()
+
+        it_admin = self.it_admin
+        self.authenticate(it_admin)
+
+        response = self.client.get(self.create_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertEqual(len(response.data), 1)
+
     def test_listing_expires_old_pending_invitations(self):
         invitation, _ = self.create_invitation(
             expires_at=timezone.now() - timedelta(hours=1),
@@ -361,6 +423,34 @@ class SchoolInvitationAPITests(TestCase):
         invitation, _ = self.create_invitation()
 
         self.authenticate(self.owner)
+
+        url = reverse(
+            "school_invitation_revoke",
+            kwargs={
+                "school_id": self.school.id,
+                "invitation_id": invitation.id,
+            },
+        )
+
+        response = self.client.delete(url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        invitation.refresh_from_db()
+
+        self.assertEqual(
+            invitation.status,
+            SchoolInvitation.Status.REVOKED,
+        )
+
+    def test_it_administrator_can_revoke_pending_invitation(self):
+        invitation, _ = self.create_invitation()
+
+        it_admin = self.it_admin
+        self.authenticate(it_admin)
 
         url = reverse(
             "school_invitation_revoke",
@@ -418,6 +508,31 @@ class SchoolInvitationAPITests(TestCase):
         )
 
         self.assertIsNotNone(membership.joined_at)
+
+        staff_profile = StaffProfile.objects.get(
+            school=self.school,
+            user=invitee,
+        )
+
+        self.assertEqual(
+            staff_profile.first_name,
+            invitee.first_name,
+        )
+
+        self.assertEqual(
+            staff_profile.last_name,
+            invitee.last_name,
+        )
+
+        self.assertEqual(
+            staff_profile.staff_type,
+            StaffProfile.StaffType.TEACHING,
+        )
+
+        self.assertEqual(
+            staff_profile.job_title,
+            "",
+        )
 
         invitation.refresh_from_db()
 

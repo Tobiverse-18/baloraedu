@@ -10,6 +10,9 @@ from apps.staff.views import (
     StaffProfileRoleManagementView,
     SubjectTeacherAssignmentDetailView,
     SubjectTeacherAssignmentListCreateView,
+    StaffProfileRemovalView,
+    FormerStaffListView,
+    StaffProfileRestoreView,
 )
 
 
@@ -65,5 +68,20 @@ urlpatterns = [
         "profiles/<uuid:staff_id>/roles/",
         StaffProfileRoleManagementView.as_view(),
         name="staff-profile-role-management",
+    ),
+    path(
+        "profiles/<uuid:staff_id>/remove/",
+        StaffProfileRemovalView.as_view(),
+        name="staff-profile-remove",
+    ),
+    path(
+        "profiles/former/",
+        FormerStaffListView.as_view(),
+        name="staff-former-list",
+    ),
+    path(
+        "profiles/<uuid:staff_id>/restore/",
+        StaffProfileRestoreView.as_view(),
+        name="staff-profile-restore",
     ),
 ]

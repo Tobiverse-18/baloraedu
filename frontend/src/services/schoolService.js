@@ -39,6 +39,27 @@ const schoolService = {
     return response.data;
   },
 
+  async getFormerStudents(schoolId) {
+    const response = await api.get(
+      `/schools/${schoolId}/students/former/`
+    );
+    return response.data;
+  },
+
+  async removeStudent(schoolId, studentId) {
+    const response = await api.post(
+      `/schools/${schoolId}/students/${studentId}/remove/`
+    );
+    return response.data;
+  },
+
+  async restoreStudent(schoolId, studentId) {
+    const response = await api.post(
+      `/schools/${schoolId}/students/${studentId}/restore/`
+    );
+    return response.data;
+  },
+
   async createStudent(schoolId, studentData) {
     const response = await api.post(
       `/schools/${schoolId}/students/`,
@@ -50,6 +71,13 @@ const schoolService = {
   async getStudent(schoolId, studentId) {
     const response = await api.get(
       `/schools/${schoolId}/students/${studentId}/`
+    );
+    return response.data;
+  },
+
+  async getStudentDashboard(schoolId) {
+    const response = await api.get(
+      `/schools/${schoolId}/students/me/`
     );
     return response.data;
   },

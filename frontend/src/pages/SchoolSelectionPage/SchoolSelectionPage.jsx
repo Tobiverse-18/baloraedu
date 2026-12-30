@@ -129,6 +129,10 @@ function SchoolSelectionPage() {
     return Array.from(groups.values());
   }, [schools]);
 
+  const isStudentOnlyAccount =
+    schools.length > 0 &&
+    schools.every((membership) => membership.role === 'student');
+
   const loadSchools = useCallback(async () => {
     try {
       setLoading(true);
@@ -171,8 +175,16 @@ function SchoolSelectionPage() {
     }
 
     if (activeMemberships.length === 1) {
-      selectSchool(school.id, activeMemberships[0].role);
-      navigate(`/schools/${school.id}`);
+      const membership = activeMemberships[0];
+
+      selectSchool(school.id, membership.role);
+
+      const destination =
+        membership.role === 'student'
+          ? `/schools/${school.id}/student`
+          : `/schools/${school.id}`;
+
+      navigate(destination);
       return;
     }
 
@@ -200,7 +212,12 @@ function SchoolSelectionPage() {
     setRoleSelection(null);
     setSelectedRole('');
 
-    navigate(`/schools/${schoolId}`);
+    const destination =
+      membership.role === 'student'
+        ? `/schools/${schoolId}/student`
+        : `/schools/${schoolId}`;
+
+    navigate(destination);
   };
 
   const handleCloseRoleSelection = () => {
@@ -419,17 +436,19 @@ function SchoolSelectionPage() {
               </p>
             </div>
 
-            <button
-              type="button"
-              className="school-add-button"
-              onClick={() => {
-                setShowRegistration(true);
-                setFormError('');
-              }}
-            >
-              <Plus size={18} />
-              Register a school
-            </button>
+            {!isStudentOnlyAccount && (
+              <button
+                type="button"
+                className="school-add-button"
+                onClick={() => {
+                  setShowRegistration(true);
+                  setFormError('');
+                }}
+              >
+                <Plus size={18} />
+                Register a school
+              </button>
+            )}
           </div>
 
           {pageError && (
@@ -464,17 +483,19 @@ function SchoolSelectionPage() {
                 or wait for an invitation from a school administrator.
               </p>
 
-              <button
-                type="button"
-                className="school-empty-button"
-                onClick={() => {
-                  setShowRegistration(true);
-                  setFormError('');
-                }}
-              >
-                <Plus size={18} />
-                Register your first school
-              </button>
+              {!isStudentOnlyAccount && (
+                <button
+                  type="button"
+                  className="school-empty-button"
+                  onClick={() => {
+                    setShowRegistration(true);
+                    setFormError('');
+                  }}
+                >
+                  <Plus size={18} />
+                  Register your first school
+                </button>
+              )}
             </div>
           ) : (
             <div className="school-card-grid">
@@ -723,7 +744,7 @@ function SchoolSelectionPage() {
       )}
 
       {/* School registration modal */}
-      {showRegistration && (
+      {showRegistration && !isStudentOnlyAccount && (
         <div
           className="school-modal-backdrop"
           onMouseDown={(event) => {

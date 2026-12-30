@@ -3,7 +3,10 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from apps.schools.permissions import IsActiveSchoolMember
+from apps.schools.permissions import (
+    IsActiveSchoolMember,
+    IsSchoolOwnerOrITAdministrator,
+)
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -504,12 +507,262 @@ class StaffProfileListCreateView(
 
     def get_queryset(self):
         self.get_membership()
-        return self.get_staff_profile_queryset()
+        return self.get_staff_profile_queryset().filter(
+            status=StaffProfile.Status.ACTIVE
+        )
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
         context["school"] = self.get_school()
         return context
+
+class FormerStaffListView(
+    StaffSchoolQuerysetMixin,
+    generics.ListAPIView,
+):
+    """
+    List staff members removed from the school's active directory.
+
+    Only the School Owner and IT Administrator can access this view.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsSchoolOwnerOrITAdministrator,
+    ]
+
+    serializer_class = StaffProfileSerializer
+
+    def get_queryset(self):
+        self.get_membership()
+        return self.get_staff_profile_queryset().filter(
+            status=StaffProfile.Status.TERMINATED
+        )
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["school"] = self.get_school()
+        return context
+
+
+class StaffProfileRemovalView(
+    StaffSchoolQuerysetMixin,
+    APIView,
+):
+    """
+    Soft-remove a staff member from the school's active records.
+
+    Only the School Owner and IT Administrator can perform this action.
+    The staff profile, historical records and original membership roles
+    are preserved for possible restoration.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsSchoolOwnerOrITAdministrator,
+    ]
+
+    def post(self, request, school_id, staff_id):
+        school = self.get_school()
+
+        with transaction.atomic():
+            staff = get_object_or_404(
+                StaffProfile.objects.select_for_update(),
+                school=school,
+                id=staff_id,
+            )
+
+            if staff.status == StaffProfile.Status.TERMINATED:
+                raise ValidationError({
+                    "detail": "This staff member is already terminated."
+                })
+
+            linked_user_id = staff.user_id
+            active_memberships = []
+
+            if linked_user_id:
+                active_memberships = list(
+                    SchoolMembership.objects.select_for_update().filter(
+                        school=school,
+                        user_id=linked_user_id,
+                        status=SchoolMembership.Status.ACTIVE,
+                    )
+                )
+
+                protected_roles = {
+                    SchoolMembership.Role.SCHOOL_OWNER,
+                    SchoolMembership.Role.SCHOOL_ADMIN,
+                }
+
+                if any(
+                    membership.role in protected_roles
+                    for membership in active_memberships
+                ):
+                    raise PermissionDenied(
+                        "A School Owner or School Admin account "
+                        "cannot be removed from the staff directory."
+                    )
+
+                if not active_memberships:
+                    raise ValidationError({
+                        "detail": (
+                            "This staff member has no active school "
+                            "memberships to preserve. Review the account "
+                            "before attempting removal."
+                        )
+                    })
+
+                # Preserve every active role before revoking access.
+                staff.removed_membership_roles = [
+                    membership.role
+                    for membership in active_memberships
+                ]
+
+            staff.status = StaffProfile.Status.TERMINATED
+
+            if staff.termination_date is None:
+                staff.termination_date = timezone.localdate()
+
+            # Save while the original memberships are still active.
+            # StaffProfile.clean() requires a compatible active membership.
+            staff.save()
+
+            if active_memberships:
+                SchoolMembership.objects.filter(
+                    id__in=[
+                        membership.id
+                        for membership in active_memberships
+                    ],
+                    status=SchoolMembership.Status.ACTIVE,
+                ).update(
+                    status=SchoolMembership.Status.REVOKED
+                )
+
+        return Response({
+            "detail": (
+                f"{staff.full_name} has been removed from "
+                "the school's active staff directory."
+            ),
+            "staff_id": str(staff.id),
+            "status": StaffProfile.Status.TERMINATED,
+            "termination_date": staff.termination_date,
+        })
+
+
+
+class StaffProfileRestoreView(
+    StaffSchoolQuerysetMixin,
+    APIView,
+):
+    """
+    Restore a terminated staff member to the active staff directory.
+
+    Reactivates the exact school memberships preserved during removal.
+    Staff without linked login accounts can also be restored.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsSchoolOwnerOrITAdministrator,
+    ]
+
+    def post(self, request, school_id, staff_id):
+        school = self.get_school()
+
+        with transaction.atomic():
+            staff = get_object_or_404(
+                StaffProfile.objects.select_for_update(),
+                school=school,
+                id=staff_id,
+            )
+
+            if staff.status != StaffProfile.Status.TERMINATED:
+                raise ValidationError({
+                    "detail": (
+                        "Only terminated staff members can be restored."
+                    )
+                })
+
+            saved_roles = staff.removed_membership_roles or []
+
+            if staff.user_id:
+                if not saved_roles:
+                    raise ValidationError({
+                        "detail": (
+                            "No previously active membership roles were "
+                            "preserved for this staff member. Contact "
+                            "support before restoring this account."
+                        )
+                    })
+
+                memberships = list(
+                    SchoolMembership.objects.select_for_update().filter(
+                        school=school,
+                        user_id=staff.user_id,
+                        role__in=saved_roles,
+                    )
+                )
+
+                membership_by_role = {
+                    membership.role: membership
+                    for membership in memberships
+                }
+
+                # Validate all original memberships first.
+                for role in saved_roles:
+                    membership = membership_by_role.get(role)
+
+                    if membership is None:
+                        raise ValidationError({
+                            "detail": (
+                                f"The original '{role}' membership "
+                                "could not be found. Contact support."
+                            )
+                        })
+
+                    if membership.status not in (
+                        SchoolMembership.Status.REVOKED,
+                        SchoolMembership.Status.ACTIVE,
+                    ):
+                        raise ValidationError({
+                            "detail": (
+                                f"The '{role}' membership currently has "
+                                f"status '{membership.status}'. Review it "
+                                "before restoring this staff member."
+                            )
+                        })
+
+                # Reactivate the original memberships.
+                for role in saved_roles:
+                    membership = membership_by_role[role]
+
+                    if membership.status == SchoolMembership.Status.REVOKED:
+                        membership.status = SchoolMembership.Status.ACTIVE
+                        membership.joined_at = timezone.now()
+                        membership.save(
+                            update_fields=[
+                                "status",
+                                "joined_at",
+                                "updated_at",
+                            ]
+                        )
+
+            # Restore the original staff profile.
+            staff.status = StaffProfile.Status.ACTIVE
+            staff.termination_date = None
+            staff.removed_membership_roles = []
+            staff.save()
+
+        return Response({
+            "detail": (
+                f"{staff.full_name} has been successfully restored "
+                "to the active staff directory."
+            ),
+            "staff_id": str(staff.id),
+            "status": StaffProfile.Status.ACTIVE,
+        })
+
+
 
 class StaffProfileDetailView(
     StaffSchoolQuerysetMixin,

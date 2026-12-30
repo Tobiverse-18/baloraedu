@@ -659,6 +659,118 @@ class TimetableAPITests(_TimetableTestBase):
             returned_ids,
         )
 
+    def test_student_can_view_current_published_timetable(self):
+        self.add_entry()
+
+        self.timetable.status = "published"
+        self.timetable.save()
+
+        student_user, _, _ = self.create_student_with_enrollment()
+        self.authenticate(student_user)
+
+        response = self.client.get(
+            f"{self.base_url}student/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        timetable = response.data["timetable"]
+
+        self.assertIsNotNone(timetable)
+        self.assertEqual(
+            str(timetable["id"]),
+            str(self.timetable.pk),
+        )
+        self.assertEqual(len(timetable["entries"]), 1)
+
+        entry = timetable["entries"][0]
+
+        self.assertEqual(
+            entry["period_start_time"],
+            "08:00:00",
+        )
+        self.assertEqual(
+            entry["period_end_time"],
+            "09:00:00",
+        )
+
+    def test_student_sees_no_timetable_when_only_draft_exists(self):
+        self.add_entry()
+
+        student_user, _, _ = self.create_student_with_enrollment()
+        self.authenticate(student_user)
+
+        response = self.client.get(
+            f"{self.base_url}student/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertIsNone(response.data["timetable"])
+
+    def test_student_sees_no_timetable_without_current_term(self):
+        self.add_entry()
+
+        self.timetable.status = "published"
+        self.timetable.save()
+
+        self.term.is_current = False
+        self.term.save()
+
+        student_user, _, _ = self.create_student_with_enrollment()
+        self.authenticate(student_user)
+
+        response = self.client.get(
+            f"{self.base_url}student/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertIsNone(response.data["timetable"])
+
+    def test_non_student_cannot_access_student_timetable(self):
+        user, _ = self.create_member(
+            SchoolMembership.Role.TEACHER,
+        )
+        self.authenticate(user)
+
+        response = self.client.get(
+            f"{self.base_url}student/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_suspended_student_cannot_access_student_timetable(self):
+        student_user, _, _ = self.create_student_with_enrollment()
+
+        membership = SchoolMembership.objects.get(
+            school=self.school,
+            user=student_user,
+        )
+        membership.status = SchoolMembership.Status.SUSPENDED
+        membership.save()
+
+        self.authenticate(student_user)
+
+        response = self.client.get(
+            f"{self.base_url}student/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
     # ---------------------------------------------------------
     # Custom permission overrides
     # ---------------------------------------------------------
@@ -1314,6 +1426,32 @@ class TimetableAPITests(_TimetableTestBase):
             response.status_code,
             status.HTTP_403_FORBIDDEN,
         )
+
+    def test_non_active_student_cannot_access_student_timetable(self):
+        student_user, student, _ = self.create_student_with_enrollment()
+
+        self.authenticate(student_user)
+
+        non_active_statuses = [
+            Student.Status.INACTIVE,
+            Student.Status.GRADUATED,
+            Student.Status.TRANSFERRED,
+            Student.Status.WITHDRAWN,
+        ]
+
+        for student_status in non_active_statuses:
+            with self.subTest(student_status=student_status):
+                student.status = student_status
+                student.save(update_fields=["status"])
+
+                response = self.client.get(
+                    f"{self.base_url}student/"
+                )
+
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )
 
 
 class TimetableConfigurationAPITests(_TimetableTestBase):

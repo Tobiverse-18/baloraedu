@@ -58,6 +58,14 @@ const timetableService = {
     return response.data;
   },
 
+  async getStudentTimetable(schoolId) {
+    const response = await api.get(
+      `/schools/${schoolId}/timetables/student/`
+    );
+
+    return response.data;
+  },
+
   async getTimetable(schoolId, timetableId) {
     const response = await api.get(
       `/schools/${schoolId}/timetables/${timetableId}/`

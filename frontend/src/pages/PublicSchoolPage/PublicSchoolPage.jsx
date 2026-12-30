@@ -183,8 +183,9 @@ function PublicSchoolPage() {
     };
   }, [slug]);
 
+
   const handleLogin = () => {
-    navigate(`/school/${slug}/login`, {
+    navigate(`/${slug}`, {
       state: {
         requestedRole: selectedRole,
       },
@@ -192,12 +193,13 @@ function PublicSchoolPage() {
   };
 
   const handleRegister = () => {
-    navigate(`/school/${slug}/register`, {
+    navigate(`/${slug}/register`, {
       state: {
         requestedRole: selectedRole,
       },
     });
   };
+
 
   const handleApplication = async (event) => {
     event.preventDefault();

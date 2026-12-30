@@ -2,7 +2,7 @@ import hashlib
 import re
 from datetime import timedelta
 from unittest.mock import patch
-
+from apps.students.models import Student
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -121,7 +121,7 @@ class SchoolInvitationAPITests(TestCase):
         message = mail.outbox[0].body
 
         match = re.search(
-            r"/school/[^/\s]+/invitation\?token=([^\s]+)",
+            r"/[^/\s]+/invitation\?token=([^\s]+)",
             message,
         )
 
@@ -542,6 +542,58 @@ class SchoolInvitationAPITests(TestCase):
         )
 
         self.assertIsNotNone(invitation.accepted_at)
+
+    def test_invited_student_gets_student_profile(self):
+        invitation, raw_token = self.create_invitation(
+            email="studentinvite@test.com",
+            role=SchoolMembership.Role.STUDENT,
+        )
+
+        invitee = self.create_user("studentinvite@test.com")
+
+        self.authenticate(invitee)
+
+        response = self.client.post(
+            self.accept_url,
+            {"token": raw_token},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        membership = SchoolMembership.objects.get(
+            school=self.school,
+            user=invitee,
+            role=SchoolMembership.Role.STUDENT,
+        )
+
+        self.assertEqual(
+            membership.status,
+            SchoolMembership.Status.ACTIVE,
+        )
+
+        student = Student.objects.get(
+            school=self.school,
+            user=invitee,
+        )
+
+        self.assertTrue(
+            student.admission_number.startswith("STU-")
+        )
+
+        self.assertEqual(student.first_name, invitee.first_name)
+        self.assertEqual(student.last_name, invitee.last_name)
+        self.assertEqual(student.email, invitee.email)
+
+        invitation.refresh_from_db()
+
+        self.assertEqual(
+            invitation.status,
+            SchoolInvitation.Status.ACCEPTED,
+        )
 
     def test_invitation_token_is_not_stored_in_plain_text(self):
         self.authenticate(self.owner)

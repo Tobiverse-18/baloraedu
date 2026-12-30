@@ -1,10 +1,15 @@
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 
 import {
   ArrowLeft,
   Search,
-  Plus,
   Users,
   UserRound,
   RefreshCw,
@@ -12,6 +17,7 @@ import {
   Eye,
   Mail,
   Phone,
+  Trash2,
   CalendarDays,
   GraduationCap,
   AlertCircle,
@@ -19,9 +25,10 @@ import {
 } from 'lucide-react';
 
 import { useNavigate, useParams } from 'react-router-dom';
+import SchoolContext from '../../context/SchoolContext';
 import schoolService from '../../services/schoolService';
 import academicService from '../../services/academicService';
-import enrollmentService from '../../services/enrollmentService';
+
 
 import './StudentDirectoryPage.css';
 
@@ -40,12 +47,6 @@ const initialForm = {
   notes: '',
 };
 
-const initialAssignmentForm = {
-  session: '',
-  school_class: '',
-  enrollment_date: new Date().toISOString().slice(0, 10),
-  remarks: '',
-};
 
 const statusLabels = {
   active: 'Active',
@@ -89,12 +90,25 @@ function StudentDirectoryPage() {
   const { schoolId } = useParams();
   const navigate = useNavigate();
 
+  const { selectedRole } = useContext(SchoolContext);
+
+  const canRemoveRecords = [
+    'school_owner',
+    'it_administrator',
+  ].includes(selectedRole);
+
+  const [formerStudents, setFormerStudents] = useState([]);
+  const [formerStudentsLoading, setFormerStudentsLoading] = useState(false);
+  const [showFormerStudents, setShowFormerStudents] = useState(false);
+  const [removingStudentId, setRemovingStudentId] = useState(null);
+  const [restoringStudentId, setRestoringStudentId] = useState(null);
+
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [classFilter, setClassFilter] = useState('all');
 
   const [showForm, setShowForm] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState(null);
@@ -105,21 +119,8 @@ function StudentDirectoryPage() {
   const [formError, setFormError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
-  // Academic options for immediate class assignment.
-  const [academicSessions, setAcademicSessions] = useState([]);
+  // Used to populate the class filter.
   const [academicClasses, setAcademicClasses] = useState([]);
-  const [loadingAcademicOptions, setLoadingAcademicOptions] = useState(false);
-
-  const [assignToClass, setAssignToClass] = useState(false);
-
-  const [assignmentForm, setAssignmentForm] = useState(
-    initialAssignmentForm
-  );
-
-  // Keeps track of a student already created when enrollment fails.
-  // This prevents duplicate student registration when retrying.
-  const [pendingEnrollmentStudentId, setPendingEnrollmentStudentId] =
-    useState(null);
 
   const loadStudents = useCallback(async () => {
     try {
@@ -136,44 +137,52 @@ function StudentDirectoryPage() {
     }
   }, [schoolId]);
 
+  const loadFormerStudents = useCallback(async () => {
+    if (!canRemoveRecords) return;
+
+    try {
+      setFormerStudentsLoading(true);
+      setError('');
+
+      const response = await schoolService.getFormerStudents(schoolId);
+
+      setFormerStudents(getStudentsArray(response));
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setFormerStudentsLoading(false);
+    }
+  }, [schoolId, canRemoveRecords]);
+
   const loadAcademicOptions = useCallback(async () => {
     try {
-      setLoadingAcademicOptions(true);
-      setFormError('');
-
-      const [sessionResponse, classResponse] = await Promise.all([
-        academicService.getSessions(schoolId),
-        academicService.getClasses(schoolId),
-      ]);
-
-      const sessions = getStudentsArray(sessionResponse);
-      const classes = getStudentsArray(classResponse);
-
-      setAcademicSessions(sessions);
-      setAcademicClasses(classes);
-
-      setAssignmentForm((previous) => ({
-        ...previous,
-        session:
-          previous.session ||
-          sessions.find((session) => session.is_current)?.id ||
-          '',
-      }));
+      const classResponse = await academicService.getClasses(schoolId);
+      setAcademicClasses(getStudentsArray(classResponse));
     } catch (err) {
-      setFormError(
-        `Unable to load academic sessions and classes. ${getErrorMessage(err)}`
-      );
-    } finally {
-      setLoadingAcademicOptions(false);
+      console.error('Unable to load academic classes:', err);
     }
   }, [schoolId]);
 
   useEffect(() => {
     loadStudents();
-  }, [loadStudents]);
+    loadAcademicOptions();
+
+    if (canRemoveRecords) {
+      loadFormerStudents();
+    }
+  }, [
+    loadStudents,
+    loadAcademicOptions,
+    loadFormerStudents,
+    canRemoveRecords,
+  ]);
+
+  const directoryStudents = showFormerStudents
+    ? formerStudents
+    : students;
 
   const filteredStudents = useMemo(() => {
-    return students.filter((student) => {
+    return directoryStudents.filter((student) => {
       const query = search.trim().toLowerCase();
 
       const fullName = [
@@ -187,20 +196,20 @@ function StudentDirectoryPage() {
         fullName.includes(query) ||
         (student.admission_number || '').toLowerCase().includes(query);
 
-      const matchesStatus =
-        statusFilter === 'all' || student.status === statusFilter;
+      const currentClass = student.current_class || 'Not assigned';
 
-      return matchesSearch && matchesStatus;
+      const matchesClass =
+        classFilter === 'all' ||
+        (classFilter === 'unassigned'
+          ? currentClass === 'Not assigned'
+          : currentClass === classFilter);
+
+      return matchesSearch && matchesClass;
     });
-  }, [students, search, statusFilter]);
+  }, [directoryStudents, search, classFilter]);
 
-  const activeCount = students.filter(
-    (student) => student.status === 'active'
-  ).length;
-
-  const inactiveCount = students.filter(
-    (student) => student.status === 'inactive'
-  ).length;
+  const activeCount = students.length;
+  const formerCount = formerStudents.length;
 
   const handleFormChange = (event) => {
     const { name, value } = event.target;
@@ -211,32 +220,7 @@ function StudentDirectoryPage() {
     }));
   };
 
-  const handleAssignmentChange = (event) => {
-    const { name, value } = event.target;
 
-    setAssignmentForm((previous) => ({
-      ...previous,
-      [name]: value,
-    }));
-  };
-
-  const openCreateForm = () => {
-    setEditingStudent(null);
-    setPendingEnrollmentStudentId(null);
-    setAssignToClass(false);
-
-    setForm(initialForm);
-    setAssignmentForm({
-      ...initialAssignmentForm,
-      enrollment_date: new Date().toISOString().slice(0, 10),
-    });
-
-    setFormError('');
-    setSuccessMessage('');
-    setShowForm(true);
-
-    loadAcademicOptions();
-  };
 
   const openEditStudent = (student) => {
     setEditingStudent(student);
@@ -264,6 +248,10 @@ function StudentDirectoryPage() {
   const handleSaveStudent = async (event) => {
     event.preventDefault();
 
+    if (!editingStudent) {
+      return;
+    }
+
     try {
       setSaving(true);
       setFormError('');
@@ -275,100 +263,17 @@ function StudentDirectoryPage() {
         admission_date: form.admission_date || null,
       };
 
-      // Existing student editing remains unchanged.
-      if (editingStudent) {
-        await schoolService.updateStudent(
-          schoolId,
-          editingStudent.id,
-          payload
-        );
+      await schoolService.updateStudent(
+        schoolId,
+        editingStudent.id,
+        payload
+      );
 
-        setSuccessMessage('Student record updated successfully.');
-
-        setForm(initialForm);
-        setEditingStudent(null);
-        setShowForm(false);
-
-        await loadStudents();
-        return;
-      }
-
-      // Validate class assignment before registering the student.
-      if (assignToClass && !pendingEnrollmentStudentId) {
-        if (!assignmentForm.session || !assignmentForm.school_class) {
-          setFormError(
-            'Please select an academic session and class, or turn off immediate class assignment.'
-          );
-          return;
-        }
-
-        if (!assignmentForm.enrollment_date) {
-          setFormError('Please select an enrollment date.');
-          return;
-        }
-      }
-
-      let studentId = pendingEnrollmentStudentId;
-
-      // Create the student only once.
-      if (!studentId) {
-        const studentResponse = await schoolService.createStudent(
-          schoolId,
-          payload
-        );
-
-        const createdStudent = studentResponse?.data ?? studentResponse;
-        studentId = createdStudent?.id;
-
-        if (!studentId) {
-          setShowForm(false);
-
-          setSuccessMessage(
-            'Student registration was submitted, but the student ID could not be retrieved. Please check the student directory before trying again.'
-          );
-
-          await loadStudents();
-          return;
-        }
-      }
-
-      // Assign the newly registered student to the selected class.
-      if (assignToClass) {
-        try {
-          await enrollmentService.createEnrollment(schoolId, {
-            student: studentId,
-            session: assignmentForm.session,
-            school_class: assignmentForm.school_class,
-            enrollment_date: assignmentForm.enrollment_date,
-            status: 'active',
-            remarks: assignmentForm.remarks,
-          });
-
-          setSuccessMessage(
-            'Student registered and successfully assigned to a class.'
-          );
-
-          setPendingEnrollmentStudentId(null);
-        } catch (enrollmentError) {
-          // Save the student ID so retrying won't create another student.
-          setPendingEnrollmentStudentId(studentId);
-
-          setFormError(
-            `The student has been registered, but class assignment failed. ${getErrorMessage(enrollmentError)} You can correct the assignment details and try again without registering the student again.`
-          );
-
-          await loadStudents();
-          return;
-        }
-      } else {
-        setSuccessMessage('Student registered successfully.');
-        setPendingEnrollmentStudentId(null);
-      }
+      setSuccessMessage('Student record updated successfully.');
 
       setForm(initialForm);
       setEditingStudent(null);
       setShowForm(false);
-      setAssignToClass(false);
 
       await loadStudents();
     } catch (err) {
@@ -390,6 +295,92 @@ function StudentDirectoryPage() {
       setSelectedStudent(response?.data ?? response);
     } catch (err) {
       setError(getErrorMessage(err));
+    }
+  };
+
+  const handleRemoveStudent = async (student) => {
+    if (!canRemoveRecords || !student?.id) return;
+
+    const studentName =
+      student.full_name ||
+      `${student.first_name || ''} ${student.last_name || ''}`.trim();
+
+    const confirmed = window.confirm(
+      `Remove ${studentName} from this school's active student directory?\n\n` +
+      'This will revoke their access to this school. Their student profile ' +
+      'and historical records will be preserved and available in Former Students.'
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setRemovingStudentId(student.id);
+      setError('');
+      setSuccessMessage('');
+
+      const response = await schoolService.removeStudent(
+        schoolId,
+        student.id
+      );
+
+      setSuccessMessage(
+        response?.detail ||
+        `${studentName} has been removed from the active student directory.`
+      );
+
+      setSelectedStudent(null);
+
+      await Promise.all([
+        loadStudents(),
+        loadFormerStudents(),
+      ]);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setRemovingStudentId(null);
+    }
+  };
+
+  const handleRestoreStudent = async (student) => {
+    if (!canRemoveRecords || !student?.id) return;
+
+    const studentName =
+      student.full_name ||
+      `${student.first_name || ''} ${student.last_name || ''}`.trim();
+
+    const confirmed = window.confirm(
+      `Restore ${studentName} to this school's active student directory?\n\n` +
+      'Their existing student profile and historical records will be preserved. ' +
+      'Their student membership and access to this school will also be reactivated.'
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setRestoringStudentId(student.id);
+      setError('');
+      setSuccessMessage('');
+
+      const response = await schoolService.restoreStudent(
+        schoolId,
+        student.id
+      );
+
+      setSuccessMessage(
+        response?.detail ||
+        `${studentName} has been restored successfully.`
+      );
+
+      setSelectedStudent(null);
+
+      await Promise.all([
+        loadStudents(),
+        loadFormerStudents(),
+      ]);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setRestoringStudentId(null);
     }
   };
 
@@ -434,14 +425,6 @@ function StudentDirectoryPage() {
             </p>
           </div>
 
-          <button
-            className="student-add-button"
-            type="button"
-            onClick={openCreateForm}
-          >
-            <Plus size={19} />
-            Add student
-          </button>
         </div>
       </header>
 
@@ -465,8 +448,14 @@ function StudentDirectoryPage() {
           </div>
 
           <div>
-            <span>Total students</span>
-            <strong>{students.length}</strong>
+            <span>
+              {canRemoveRecords ? 'Total students' : 'Active students'}
+            </span>
+            <strong>
+              {canRemoveRecords
+                ? activeCount + formerCount
+                : activeCount}
+            </strong>
           </div>
         </div>
 
@@ -481,38 +470,75 @@ function StudentDirectoryPage() {
           </div>
         </div>
 
-        <div className="student-stat-card">
-          <div className="student-stat-icon orange">
-            <UserRound size={21} />
-          </div>
+        {canRemoveRecords && (
+          <div className="student-stat-card">
+            <div className="student-stat-icon orange">
+              <UserRound size={21} />
+            </div>
 
-          <div>
-            <span>Inactive students</span>
-            <strong>{inactiveCount}</strong>
+            <div>
+              <span>Former students</span>
+              <strong>{formerCount}</strong>
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       <section className="student-directory-panel">
         <div className="student-panel-heading">
           <div>
-            <h2>Student directory</h2>
+            <h2>
+              {showFormerStudents ? 'Former students' : 'Student directory'}
+            </h2>
 
             <p>
-              View and manage students registered in this school.
+              {showFormerStudents
+                ? 'View removed student profiles and their preserved records.'
+                : 'View and manage students registered in this school.'}
             </p>
           </div>
 
           <button
             className="student-refresh-button"
             type="button"
-            onClick={loadStudents}
-            disabled={loading}
+            onClick={showFormerStudents ? loadFormerStudents : loadStudents}
+            disabled={showFormerStudents ? formerStudentsLoading : loading}
             title="Refresh students"
           >
             <RefreshCw size={17} />
           </button>
         </div>
+
+        {canRemoveRecords && (
+          <div className="student-directory-tabs">
+            <button
+              type="button"
+              className={!showFormerStudents ? 'active' : ''}
+              onClick={() => {
+                setShowFormerStudents(false);
+                setSearch('');
+                setClassFilter('all');
+                setError('');
+              }}
+            >
+              Active Students
+            </button>
+
+            <button
+              type="button"
+              className={showFormerStudents ? 'active' : ''}
+              onClick={() => {
+                setShowFormerStudents(true);
+                setSearch('');
+                setClassFilter('all');
+                setError('');
+                loadFormerStudents();
+              }}
+            >
+              Former Students
+            </button>
+          </div>
+        )}
 
         <div className="student-toolbar">
           <div className="student-search">
@@ -520,23 +546,33 @@ function StudentDirectoryPage() {
 
             <input
               type="search"
-              placeholder="Search name or admission number..."
+              placeholder={
+                showFormerStudents
+                  ? 'Search former students...'
+                  : 'Search name or admission number...'
+              }
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
           </div>
 
           <select
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
-            aria-label="Filter by student status"
+            value={classFilter}
+            onChange={(event) => setClassFilter(event.target.value)}
+            aria-label="Filter by class"
           >
-            <option value="all">All statuses</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-            <option value="graduated">Graduated</option>
-            <option value="transferred">Transferred</option>
-            <option value="withdrawn">Withdrawn</option>
+            <option value="all">All classes</option>
+
+            {academicClasses.map((schoolClass) => (
+              <option
+                key={schoolClass.id}
+                value={schoolClass.full_name}
+              >
+                {schoolClass.full_name}
+              </option>
+            ))}
+
+            <option value="unassigned">Not assigned</option>
           </select>
         </div>
 
@@ -545,16 +581,23 @@ function StudentDirectoryPage() {
             <AlertCircle size={19} />
             <span>{error}</span>
 
-            <button type="button" onClick={loadStudents}>
+            <button
+              type="button"
+              onClick={showFormerStudents ? loadFormerStudents : loadStudents}
+            >
               Try again
             </button>
           </div>
         )}
 
-        {loading ? (
+        {(showFormerStudents ? formerStudentsLoading : loading) ? (
           <div className="student-loading">
             <RefreshCw size={25} className="student-spinner" />
-            <p>Loading student records...</p>
+            <p>
+              {showFormerStudents
+                ? 'Loading former student records...'
+                : 'Loading student records...'}
+            </p>
           </div>
         ) : !error && filteredStudents.length === 0 ? (
           <div className="student-empty">
@@ -563,27 +606,21 @@ function StudentDirectoryPage() {
             </div>
 
             <h3>
-              {students.length === 0
-                ? 'No students registered yet'
+              {directoryStudents.length === 0
+                ? (showFormerStudents
+                    ? 'No former students'
+                    : 'No students registered yet')
                 : 'No matching students'}
             </h3>
 
             <p>
-              {students.length === 0
-                ? 'Start building your student records by registering your first student.'
-                : 'Try changing your search or status filter.'}
+              {directoryStudents.length === 0
+                ? (showFormerStudents
+                    ? 'Students removed from this school will appear here.'
+                    : "Students will appear here after they register through your school's public page or accept a school invitation.")
+                : 'Try changing your search or class filter.'}
             </p>
 
-            {students.length === 0 && (
-              <button
-                className="student-add-button"
-                type="button"
-                onClick={openCreateForm}
-              >
-                <Plus size={18} />
-                Register first student
-              </button>
-            )}
           </div>
         ) : !error && (
           <>
@@ -593,6 +630,7 @@ function StudentDirectoryPage() {
                   <tr>
                     <th>Student</th>
                     <th>Admission number</th>
+                    <th>Class</th>
                     <th>Gender</th>
                     <th>Phone number</th>
                     <th>Status</th>
@@ -626,6 +664,8 @@ function StudentDirectoryPage() {
 
                       <td>{student.admission_number}</td>
 
+                      <td>{student.current_class || 'Not assigned'}</td>
+
                       <td>
                         {student.gender
                           ? student.gender.charAt(0).toUpperCase() +
@@ -644,14 +684,40 @@ function StudentDirectoryPage() {
                       </td>
 
                       <td>
-                        <button
-                          type="button"
-                          className="student-view-button"
-                          onClick={() => openStudentDetails(student)}
-                        >
-                          <Eye size={16} />
-                          View
-                        </button>
+                        <div className="student-row-actions">
+                          <button
+                            type="button"
+                            className="student-view-button"
+                            onClick={() => openStudentDetails(student)}
+                          >
+                            <Eye size={16} />
+                            View
+                          </button>
+
+                          {canRemoveRecords && !showFormerStudents && (
+                            <button
+                              type="button"
+                              className="student-remove-button"
+                              onClick={() => handleRemoveStudent(student)}
+                              disabled={removingStudentId === student.id}
+                            >
+                              <Trash2 size={15} />
+                              {removingStudentId === student.id ? 'Removing...' : 'Remove'}
+                            </button>
+                          )}
+
+                          {canRemoveRecords && showFormerStudents && (
+                            <button
+                              type="button"
+                              className="student-restore-button"
+                              onClick={() => handleRestoreStudent(student)}
+                              disabled={restoringStudentId === student.id}
+                            >
+                              <RefreshCw size={15} />
+                              {restoringStudentId === student.id ? 'Restoring...' : 'Restore'}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -660,13 +726,13 @@ function StudentDirectoryPage() {
             </div>
 
             <div className="student-table-footer">
-              Showing {filteredStudents.length} of {students.length} students
+              Showing {filteredStudents.length} of {directoryStudents.length} students
             </div>
           </>
         )}
       </section>
 
-      {showForm && (
+      {showForm && editingStudent && (
         <div
           className="student-modal-overlay"
           onMouseDown={(event) => {
@@ -681,15 +747,9 @@ function StudentDirectoryPage() {
               <div>
                 <span>STUDENT ADMISSION</span>
 
-                <h2>
-                  {editingStudent ? 'Edit student' : 'Register a student'}
-                </h2>
+                <h2>Edit student</h2>
 
-                <p>
-                  {editingStudent
-                    ? 'Update the student information below.'
-                    : "Enter the student's information below."}
-                </p>
+                <p>Update the student information below.</p>
               </div>
 
               <button
@@ -842,137 +902,6 @@ function StudentDirectoryPage() {
                   />
                 </label>
 
-                {/* Immediate class assignment */}
-                {!editingStudent && (
-                  <div className="student-form-full student-assignment-section">
-                    <div className="student-assignment-toggle">
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={assignToClass}
-                          onChange={(event) =>
-                            setAssignToClass(event.target.checked)
-                          }
-                          disabled={Boolean(pendingEnrollmentStudentId)}
-                        />
-
-                        <span>
-                          <strong>
-                            Assign student to a class now
-                          </strong>
-
-                          <small>
-                            Skip the separate class enrollment process.
-                          </small>
-                        </span>
-                      </label>
-                    </div>
-
-                    {assignToClass && (
-                      <div className="student-assignment-fields">
-                        {loadingAcademicOptions ? (
-                          <p>
-                            Loading academic sessions and classes...
-                          </p>
-                        ) : (
-                          <>
-                            <label>
-                              Academic session *
-                              <select
-                                name="session"
-                                value={assignmentForm.session}
-                                onChange={handleAssignmentChange}
-                                required
-                              >
-                                <option value="">
-                                  Select academic session
-                                </option>
-
-                                {academicSessions.map((session) => (
-                                  <option
-                                    key={session.id}
-                                    value={session.id}
-                                  >
-                                    {session.name}
-                                    {session.is_current
-                                      ? ' (Current)'
-                                      : ''}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-
-                            <label>
-                              Class *
-                              <select
-                                name="school_class"
-                                value={assignmentForm.school_class}
-                                onChange={handleAssignmentChange}
-                                required
-                              >
-                                <option value="">Select class</option>
-
-                                {academicClasses
-                                  .filter(
-                                    (schoolClass) =>
-                                      schoolClass.is_active ||
-                                      String(schoolClass.id) ===
-                                        String(assignmentForm.school_class)
-                                  )
-                                  .map((schoolClass) => (
-                                    <option
-                                      key={schoolClass.id}
-                                      value={schoolClass.id}
-                                    >
-                                      {schoolClass.full_name ||
-                                        schoolClass.class_level_name}
-                                    </option>
-                                  ))}
-                              </select>
-                            </label>
-
-                            <label>
-                              Enrollment date *
-                              <input
-                                type="date"
-                                name="enrollment_date"
-                                value={assignmentForm.enrollment_date}
-                                onChange={handleAssignmentChange}
-                                required
-                              />
-                            </label>
-
-                            <label>
-                              Enrollment remarks
-                              <input
-                                name="remarks"
-                                value={assignmentForm.remarks}
-                                onChange={handleAssignmentChange}
-                                placeholder="Optional enrollment notes"
-                              />
-                            </label>
-                          </>
-                        )}
-
-                        {academicSessions.length === 0 &&
-                          !loadingAcademicOptions && (
-                            <p className="student-assignment-warning">
-                              No academic session found. Create an academic
-                              session in Academic Setup first.
-                            </p>
-                          )}
-
-                        {academicClasses.length === 0 &&
-                          !loadingAcademicOptions && (
-                            <p className="student-assignment-warning">
-                              No classes found. Create your class levels and
-                              classes in Academic Setup first.
-                            </p>
-                          )}
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
 
               <div className="student-form-actions">
@@ -994,17 +923,9 @@ function StudentDirectoryPage() {
                 <button
                   type="submit"
                   className="student-add-button"
-                  disabled={saving || (loadingAcademicOptions && assignToClass)}
+                  disabled={saving}
                 >
-                  {saving
-                    ? 'Saving...'
-                    : editingStudent
-                      ? 'Save changes'
-                      : pendingEnrollmentStudentId
-                        ? 'Retry class assignment'
-                        : assignToClass
-                          ? 'Register & assign to class'
-                          : 'Register student'}
+                  {saving ? 'Saving...' : 'Save changes'}
                 </button>
               </div>
             </form>
@@ -1055,14 +976,54 @@ function StudentDirectoryPage() {
             </div>
 
             <div className="student-details-actions">
-              <button
-                type="button"
-                className="student-add-button"
-                onClick={() => openEditStudent(selectedStudent)}
-              >
-                <Pencil size={17} />
-                Edit student
-              </button>
+              {selectedStudent.status === 'active' && (
+                <>
+                  <button
+                    type="button"
+                    className="student-add-button"
+                    onClick={() => openEditStudent(selectedStudent)}
+                  >
+                    <Pencil size={17} />
+                    Edit student
+                  </button>
+
+                  {canRemoveRecords && (
+                    <button
+                      type="button"
+                      className="student-remove-button"
+                      onClick={() => handleRemoveStudent(selectedStudent)}
+                      disabled={removingStudentId === selectedStudent.id}
+                    >
+                      <Trash2 size={16} />
+                      {removingStudentId === selectedStudent.id
+                        ? 'Removing...'
+                        : 'Remove student'}
+                    </button>
+                  )}
+                </>
+              )}
+
+              {selectedStudent.status === 'inactive' && (
+                <>
+                  <span className="student-former-label">
+                    Former student · Historical profile preserved
+                  </span>
+
+                  {canRemoveRecords && (
+                    <button
+                      type="button"
+                      className="student-restore-button"
+                      onClick={() => handleRestoreStudent(selectedStudent)}
+                      disabled={restoringStudentId === selectedStudent.id}
+                    >
+                      <RefreshCw size={16} />
+                      {restoringStudentId === selectedStudent.id
+                        ? 'Restoring...'
+                        : 'Restore student'}
+                    </button>
+                  )}
+                </>
+              )}
             </div>
 
             <div className="student-details-grid">

@@ -6,6 +6,10 @@ from apps.students.views import (
     StudentDetailView,
     StudentEnrollmentListCreateView,
     StudentEnrollmentDetailView,
+    StudentDashboardView,
+    StudentRemovalView,
+    FormerStudentListView,
+    StudentRestoreView,
 )
 
 urlpatterns = [
@@ -28,5 +32,25 @@ urlpatterns = [
         "enrollments/<uuid:enrollment_id>/",
         StudentEnrollmentDetailView.as_view(),
         name="student-enrollment-detail",
+    ),
+    path(
+        "me/",
+        StudentDashboardView.as_view(),
+        name="student-dashboard",
+    ),
+    path(
+        "<uuid:student_id>/remove/",
+        StudentRemovalView.as_view(),
+        name="student-remove",
+    ),
+    path(
+        "former/",
+        FormerStudentListView.as_view(),
+        name="student-former-list",
+    ),
+    path(
+        "<uuid:student_id>/restore/",
+        StudentRestoreView.as_view(),
+        name="student-restore",
     ),
 ]

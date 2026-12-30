@@ -552,7 +552,7 @@ class SchoolInvitationListCreateView(APIView):
 
             invitation_url = (
                 f"{settings.FRONTEND_URL.rstrip('/')}"
-                f"/school/{invitation.school.slug}/invitation"
+                f"/{invitation.school.slug}/invitation"
                 f"?token={raw_token}"
             )
 
@@ -720,6 +720,23 @@ class AcceptSchoolInvitationView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+            # Student invitations require a complete name.
+            if invitation.role == SchoolMembership.Role.STUDENT:
+                first_name = (request.user.first_name or "").strip()
+                last_name = (request.user.last_name or "").strip()
+
+                if not first_name or not last_name:
+                    return Response(
+                        {
+                            "detail": (
+                                "Please complete your first and last "
+                                "name in your BaloraEdu account before "
+                                "accepting this student invitation."
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
             # Employee roles require a StaffProfile.
             employee_roles = (
                 SchoolMembership.Role.TEACHER,
@@ -849,6 +866,37 @@ class AcceptSchoolInvitationView(APIView):
                     job_title="",
                     user=request.user,
                 )
+
+            # Create a student profile after the membership
+            # becomes active.
+            if invitation.role == SchoolMembership.Role.STUDENT:
+                from apps.students.models import Student
+
+                student_profile = Student.objects.filter(
+                    school=invitation.school,
+                    user=request.user,
+                ).first()
+
+                if student_profile is None:
+                    while True:
+                        admission_number = (
+                            f"STU-{secrets.token_hex(5).upper()}"
+                        )
+
+                        if not Student.objects.filter(
+                            school=invitation.school,
+                            admission_number__iexact=admission_number,
+                        ).exists():
+                            break
+
+                    Student.objects.create(
+                        school=invitation.school,
+                        admission_number=admission_number,
+                        first_name=request.user.first_name.strip(),
+                        last_name=request.user.last_name.strip(),
+                        email=request.user.email.strip(),
+                        user=request.user,
+                    )
 
             invitation.status = SchoolInvitation.Status.ACCEPTED
             invitation.accepted_at = timezone.now()
@@ -1017,6 +1065,7 @@ class SchoolMembershipApplicationManagementView(APIView):
 
             membership = None
             staff_profile = None
+            student_profile = None
 
             if decision == "approve":
                 if not application.applicant.is_active:
@@ -1099,6 +1148,26 @@ class SchoolMembershipApplicationManagementView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST,
                             )
 
+                elif (
+                    application.requested_role
+                    == SchoolMembership.Role.STUDENT
+                ):
+
+                    if (
+                        not application.applicant.first_name.strip()
+                        or not application.applicant.last_name.strip()
+                    ):
+                        return Response(
+                            {
+                                "detail": (
+                                    "The applicant must have a first name "
+                                    "and last name on their BaloraEdu "
+                                    "account before approval."
+                                )
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+
                 # Create the active school membership first.
                 membership = SchoolMembership.objects.create(
                     school=application.school,
@@ -1145,6 +1214,34 @@ class SchoolMembershipApplicationManagementView(APIView):
                         email=application.applicant.email.strip(),
                         staff_type=staff_type,
                         job_title="",
+                        user=application.applicant,
+                    )
+
+                # Automatically create a student profile when approved.
+                if (
+                    application.requested_role
+                    == SchoolMembership.Role.STUDENT
+                ):
+                    from apps.students.models import Student
+
+                    # Generate a unique provisional admission number.
+                    while True:
+                        admission_number = (
+                            f"STU-{secrets.token_hex(5).upper()}"
+                        )
+
+                        if not Student.objects.filter(
+                            school=application.school,
+                            admission_number__iexact=admission_number,
+                        ).exists():
+                            break
+
+                    student_profile = Student.objects.create(
+                        school=application.school,
+                        admission_number=admission_number,
+                        first_name=application.applicant.first_name.strip(),
+                        last_name=application.applicant.last_name.strip(),
+                        email=application.applicant.email.strip(),
                         user=application.applicant,
                     )
 
@@ -1199,6 +1296,14 @@ class SchoolMembershipApplicationManagementView(APIView):
                         "job_title": staff_profile.job_title,
                     }
                     if staff_profile else None
+                ),
+
+                "student_profile": (
+                    {
+                        "id": str(student_profile.id),
+                        "admission_number": student_profile.admission_number,
+                    }
+                    if student_profile else None
                 ),
             },
             status=status.HTTP_200_OK,

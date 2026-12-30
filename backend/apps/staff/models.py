@@ -209,6 +209,16 @@ class StaffProfile(models.Model):
         help_text="Optional employee portal account.",
     )
 
+    removed_membership_roles = models.JSONField(
+        default=list,
+        blank=True,
+        editable=False,
+        help_text=(
+            "School membership roles preserved when this staff "
+            "member is removed, for accurate restoration."
+        ),
+    )
+
     notes = models.TextField(
         blank=True,
         default="",
@@ -298,46 +308,25 @@ class StaffProfile(models.Model):
                 )
 
         # Validate optional portal account membership.
-        if self.user_id and self.school_id:
-
-            if self.staff_type == self.StaffType.TEACHING:
-                allowed_roles = [
-                    SchoolMembership.Role.TEACHER,
-                    SchoolMembership.Role.PRINCIPAL,
-                    SchoolMembership.Role.HEADMASTER,
-                    SchoolMembership.Role.HEADMISTRESS,
-                    SchoolMembership.Role.HEAD_OF_SCHOOL,
-                    SchoolMembership.Role.VICE_PRINCIPAL,
-                ]
-
-            else:
-                allowed_roles = [
-                    SchoolMembership.Role.SCHOOL_OWNER,
-                    SchoolMembership.Role.SCHOOL_ADMIN,
-                    SchoolMembership.Role.HEADMASTER,
-                    SchoolMembership.Role.HEADMISTRESS,
-                    SchoolMembership.Role.HEAD_OF_SCHOOL,
-                    SchoolMembership.Role.PRINCIPAL,
-                    SchoolMembership.Role.VICE_PRINCIPAL,
-                    SchoolMembership.Role.IT_ADMINISTRATOR,
-                    SchoolMembership.Role.ACCOUNTANT,
-                    SchoolMembership.Role.STAFF,
-                ]
-
+        # Staff type describes employment classification, not permissions.
+        # Any active school membership role is compatible with either
+        # teaching or non-teaching staff.
+        if (
+            self.user_id
+            and self.school_id
+            and self.status != self.Status.TERMINATED
+        ):
             membership_exists = SchoolMembership.objects.filter(
                 school_id=self.school_id,
                 user_id=self.user_id,
-                role__in=allowed_roles,
                 status=SchoolMembership.Status.ACTIVE,
             ).exists()
 
             if not membership_exists:
                 errors["user"] = (
-                    "The linked account must have a compatible "
-                    "employee membership in this school."
+                    "The linked account must have an active "
+                    "membership in this school."
                 )
-
-        if errors:
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):

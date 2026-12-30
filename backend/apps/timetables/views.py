@@ -3,10 +3,16 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db.models import Exists, OuterRef
 from django.shortcuts import get_object_or_404
+from apps.students.permissions import ensure_active_student_profile
+
+from apps.academics.models import AcademicSession
+from apps.schools.models import School, SchoolMembership
+from apps.schools.permissions import IsActiveSchoolMember
+from apps.students.models import Student, StudentEnrollment
 
 from rest_framework import serializers, status
 from rest_framework.exceptions import NotFound, PermissionDenied
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -221,6 +227,107 @@ class TimetableAPIView(APIView):
             has_accessible_enrollment=True,
         )
 
+class StudentTimetableView(APIView):
+    permission_classes = [
+        IsAuthenticated,
+        IsActiveSchoolMember,
+    ]
+
+    def get(self, request, school_id):
+        school = get_object_or_404(
+            School,
+            id=school_id,
+            status=School.Status.ACTIVE,
+        )
+
+        membership = getattr(
+            request,
+            "school_membership",
+            None,
+        )
+
+        if (
+            membership is None
+            or membership.school_id != school.id
+            or membership.user_id != request.user.id
+            or membership.status != SchoolMembership.Status.ACTIVE
+        ):
+            raise PermissionDenied(
+                "You do not have an active selected membership in this school."
+            )
+
+        if membership.role != SchoolMembership.Role.STUDENT:
+            raise PermissionDenied(
+                "This timetable is only available to student accounts."
+            )
+
+        ensure_active_student_profile(
+            user=request.user,
+            school=school,
+        )
+
+        student = get_object_or_404(
+            Student,
+            school=school,
+            user=request.user,
+        )
+
+        current_session = AcademicSession.objects.filter(
+            school=school,
+            is_current=True,
+        ).first()
+
+        if current_session is None:
+            return Response({"timetable": None})
+
+        current_term = current_session.terms.filter(
+            is_current=True,
+        ).first()
+
+        if current_term is None:
+            return Response({"timetable": None})
+
+        enrollment = StudentEnrollment.objects.filter(
+            school=school,
+            student=student,
+            session=current_session,
+            status=StudentEnrollment.Status.ACTIVE,
+        ).select_related(
+            "school_class",
+        ).first()
+
+        if enrollment is None:
+            return Response({"timetable": None})
+
+        timetable = Timetable.objects.filter(
+            school=school,
+            school_class=enrollment.school_class,
+            term=current_term,
+            status=Timetable.Status.PUBLISHED,
+        ).select_related(
+            "school_class",
+            "term",
+            "term__session",
+        ).prefetch_related(
+            "entries",
+            "entries__period",
+            "entries__classroom",
+        ).first()
+
+        if timetable is None:
+            return Response({"timetable": None})
+
+        serializer = TimetableSerializer(
+            timetable,
+            context={
+                "request": request,
+                "view": self,
+            },
+        )
+
+        return Response({
+            "timetable": serializer.data,
+        })
 
 class TimetableListCreateView(TimetableAPIView):
 

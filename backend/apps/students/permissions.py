@@ -1,5 +1,8 @@
 from rest_framework.permissions import BasePermission, SAFE_METHODS
 
+from rest_framework.exceptions import PermissionDenied
+from apps.students.models import Student
+
 from apps.schools.models import SchoolMembership
 from apps.schools.permission_registry import SchoolPermissions
 from apps.schools.permissions import (
@@ -163,3 +166,27 @@ class HasStudentGuardianPermission(BasePermission):
         view.required_school_permission = required_permission
 
         return HasSchoolPermission().has_permission(request, view)
+
+def ensure_active_student_profile(user, school):
+    """
+    Prevent students with non-active profiles from accessing
+    their school's student portal.
+
+    Returns the profile if it exists. Leaves missing-profile
+    handling to the calling view.
+    """
+    student = Student.objects.filter(
+        school=school,
+        user=user,
+    ).first()
+
+    if (
+        student is not None
+        and student.status != Student.Status.ACTIVE
+    ):
+        raise PermissionDenied(
+            "Your student account is not active in this school. "
+            "Please contact the school administration."
+        )
+
+    return student

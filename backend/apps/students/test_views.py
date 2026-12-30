@@ -4,6 +4,17 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from datetime import date
+
+from apps.academics.models import (
+    AcademicSession,
+    AcademicTerm,
+    ClassLevel,
+    SchoolClass,
+)
+
+from apps.students.models import StudentEnrollment
+
 from apps.schools.models import School, SchoolMembership
 from apps.staff.models import StaffProfile
 from apps.students.models import (
@@ -292,9 +303,9 @@ class StudentListAPITests(StudentAPITestBase):
         self.assertNotIn(str(another_profile.id), student_ids)
 
 
-class StudentCreateAPITests(StudentAPITestBase):
+class StudentCreationDisabledAPITests(StudentAPITestBase):
 
-    def test_school_admin_can_register_student(self):
+    def test_school_admin_cannot_manually_create_student(self):
         self.authenticate(self.admin)
 
         response = self.client.post(
@@ -302,58 +313,25 @@ class StudentCreateAPITests(StudentAPITestBase):
             {
                 "admission_number": "NEW001",
                 "first_name": "Jane",
-                "middle_name": "Mary",
                 "last_name": "Smith",
-                "date_of_birth": "2012-04-15",
-                "gender": "female",
-                "email": "jane@example.com",
-                "phone_number": "08022222222",
-                "address": "New Student Street",
                 "admission_date": "2026-09-01",
-                "notes": "New student",
             },
             format="json",
         )
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_201_CREATED,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
         )
 
-        self.assertTrue(
+        self.assertFalse(
             Student.objects.filter(
                 school=self.school,
                 admission_number="NEW001",
             ).exists()
         )
 
-    def test_registered_student_belongs_to_url_school(self):
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "admission_number": "SCHOOL001",
-                "first_name": "Jane",
-                "last_name": "Smith",
-                "admission_date": "2026-09-01",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_201_CREATED,
-        )
-
-        student = Student.objects.get(
-            admission_number="SCHOOL001",
-            school=self.school,
-        )
-
-        self.assertEqual(student.school, self.school)
-
-    def test_accountant_can_register_students(self):
+    def test_accountant_cannot_manually_create_student(self):
         accountant = self.create_user("accountant@example.com")
 
         self.create_membership(
@@ -377,62 +355,7 @@ class StudentCreateAPITests(StudentAPITestBase):
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_201_CREATED,
-        )
-
-        self.assertTrue(
-            Student.objects.filter(
-                admission_number="ACCOUNT001",
-                school=self.school,
-            ).exists()
-        )
-
-    def test_parent_cannot_register_students(self):
-        parent = self.create_user("parent-create@example.com")
-
-        self.create_membership(
-            parent,
-            self.school,
-            SchoolMembership.Role.PARENT,
-        )
-
-        self.authenticate(parent)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "admission_number": "PARENT001",
-                "first_name": "Jane",
-                "last_name": "Smith",
-                "admission_date": "2026-09-01",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_403_FORBIDDEN,
-        )
-
-    def test_duplicate_admission_number_is_rejected(self):
-        self.create_student("DUPLICATE001")
-
-        self.authenticate(self.admin)
-
-        response = self.client.post(
-            self.list_url,
-            {
-                "admission_number": "DUPLICATE001",
-                "first_name": "Jane",
-                "last_name": "Smith",
-                "admission_date": "2026-09-01",
-            },
-            format="json",
-        )
-
-        self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
         )
 
 
@@ -622,3 +545,171 @@ class StudentDataPrivacyAPITests(StudentAPITestBase):
         self.assertIn("date_of_birth", response.data)
         self.assertIn("address", response.data)
         self.assertIn("notes", response.data)
+
+class StudentDashboardAPITests(StudentAPITestBase):
+
+    def test_student_can_retrieve_own_dashboard(self):
+        student_user = self.create_user("student@example.com")
+
+        self.create_membership(
+            student_user,
+            self.school,
+            SchoolMembership.Role.STUDENT,
+        )
+
+        student = self.create_student(
+            admission_number="STU-1234567890",
+            user=student_user,
+        )
+
+        session = AcademicSession.objects.create(
+            school=self.school,
+            name="2026/2027",
+            start_date=date(2026, 9, 1),
+            end_date=date(2027, 7, 31),
+            is_current=True,
+        )
+
+        term = AcademicTerm.objects.create(
+            session=session,
+            name="First Term",
+            term_number=1,
+            start_date=date(2026, 9, 1),
+            end_date=date(2026, 12, 18),
+            is_current=True,
+        )
+
+        class_level = ClassLevel.objects.create(
+            school=self.school,
+            name="JSS 1",
+            category=ClassLevel.Category.JUNIOR_SECONDARY,
+        )
+
+        school_class = SchoolClass.objects.create(
+            school=self.school,
+            class_level=class_level,
+            section_name="A",
+        )
+
+        StudentEnrollment.objects.create(
+            school=self.school,
+            student=student,
+            session=session,
+            school_class=school_class,
+            enrollment_date=date(2026, 9, 10),
+            status=StudentEnrollment.Status.ACTIVE,
+        )
+
+        self.client.force_authenticate(user=student_user)
+        self.client.credentials(
+            HTTP_X_SCHOOL_ROLE=SchoolMembership.Role.STUDENT,
+        )
+
+        response = self.client.get(
+            f"/api/schools/{self.school.id}/students/me/"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response.data["student"]["admission_number"],
+            "STU-1234567890",
+        )
+        self.assertEqual(
+            response.data["current_session"]["name"],
+            "2026/2027",
+        )
+        self.assertEqual(
+            response.data["current_term"]["name"],
+            "First Term",
+        )
+        self.assertEqual(
+            response.data["current_enrollment"]["class_name"],
+            "JSS 1 A",
+        )
+        self.assertEqual(
+            response.data["current_enrollment"]["class_id"],
+            str(school_class.id),
+        )
+
+        self.assertEqual(
+            response.data["current_enrollment"]["session_id"],
+            str(session.id),
+        )
+
+    def test_non_student_cannot_access_student_dashboard(self):
+        self.client.force_authenticate(user=self.admin)
+        self.client.credentials(
+            HTTP_X_SCHOOL_ROLE=SchoolMembership.Role.SCHOOL_ADMIN,
+        )
+
+        response = self.client.get(
+            f"/api/schools/{self.school.id}/students/me/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_student_without_linked_student_record_gets_404(self):
+        student_user = self.create_user("unlinked@example.com")
+
+        self.create_membership(
+            student_user,
+            self.school,
+            SchoolMembership.Role.STUDENT,
+        )
+
+        self.client.force_authenticate(user=student_user)
+        self.client.credentials(
+            HTTP_X_SCHOOL_ROLE=SchoolMembership.Role.STUDENT,
+        )
+
+        response = self.client.get(
+            f"/api/schools/{self.school.id}/students/me/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+    def test_non_active_student_cannot_access_dashboard(self):
+        student_user = self.create_user("inactive_student@example.com")
+
+        self.create_membership(
+            student_user,
+            self.school,
+            SchoolMembership.Role.STUDENT,
+        )
+
+        student = self.create_student(
+            admission_number="STU-1234567891",
+            user=student_user,
+        )
+
+        self.client.force_authenticate(user=student_user)
+        self.client.credentials(
+            HTTP_X_SCHOOL_ROLE=SchoolMembership.Role.STUDENT,
+        )
+
+        non_active_statuses = [
+            Student.Status.INACTIVE,
+            Student.Status.GRADUATED,
+            Student.Status.TRANSFERRED,
+            Student.Status.WITHDRAWN,
+        ]
+
+        for student_status in non_active_statuses:
+            with self.subTest(student_status=student_status):
+                student.status = student_status
+                student.save(update_fields=["status"])
+
+                response = self.client.get(
+                    f"/api/schools/{self.school.id}/students/me/"
+                )
+
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )

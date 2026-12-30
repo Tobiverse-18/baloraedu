@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import SchoolContext from '../../context/SchoolContext';
 import {
   ArrowLeft,
   Users,
@@ -27,6 +34,7 @@ import './StaffManagementPage.css';
 
 const tabs = [
   { id: 'staff', label: 'Staff Directory', icon: Users },
+  { id: 'former', label: 'Former Staff', icon: UserRound },
   { id: 'departments', label: 'Departments', icon: Building2 },
   { id: 'assignments', label: 'Class Teachers', icon: GraduationCap },
   { id: 'invitations', label: 'Invitations', icon: Mail },
@@ -202,9 +210,19 @@ function StaffManagementPage() {
   const { schoolId } = useParams();
   const navigate = useNavigate();
 
+  const { selectedRole } = useContext(SchoolContext);
+
+  const canManageFormerStaff = [
+    'school_owner',
+    'it_administrator',
+  ].includes(selectedRole);
+
   const [activeTab, setActiveTab] = useState('staff');
 
   const [staff, setStaff] = useState([]);
+  const [formerStaff, setFormerStaff] = useState([]);
+  const [removingStaffId, setRemovingStaffId] = useState(null);
+  const [restoringStaffId, setRestoringStaffId] = useState(null);
   const [departments, setDepartments] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [sessions, setSessions] = useState([]);
@@ -243,31 +261,73 @@ function StaffManagementPage() {
       setLoading(true);
       setError('');
 
-      const [
-        staffResponse,
-        departmentResponse,
-        assignmentResponse,
-        sessionResponse,
-        classResponse,
-      ] = await Promise.all([
+      const results = await Promise.allSettled([
         staffService.getStaff(schoolId),
         staffService.getDepartments(schoolId),
         staffService.getClassTeacherAssignments(schoolId),
         academicService.getSessions(schoolId),
         academicService.getClasses(schoolId),
+        canManageFormerStaff
+          ? staffService.getFormerStaff(schoolId)
+          : Promise.resolve([]),
       ]);
 
-      setStaff(getArray(staffResponse));
-      setDepartments(getArray(departmentResponse));
-      setAssignments(getArray(assignmentResponse));
-      setSessions(getArray(sessionResponse));
-      setClasses(getArray(classResponse));
+      const [
+        staffResult,
+        departmentResult,
+        assignmentResult,
+        sessionResult,
+        classResult,
+        formerStaffResult,
+      ] = results;
+
+      // Staff profiles are essential to this page.
+      if (staffResult.status === 'rejected') {
+        throw staffResult.reason;
+      }
+
+      setStaff(getArray(staffResult.value));
+
+      if (canManageFormerStaff) {
+        if (formerStaffResult.status === 'rejected') {
+          throw formerStaffResult.reason;
+        }
+
+        setFormerStaff(getArray(formerStaffResult.value));
+      } else {
+        setFormerStaff([]);
+      }
+
+      // These supporting datasets may be unavailable to some roles.
+      setDepartments(
+        departmentResult.status === 'fulfilled'
+          ? getArray(departmentResult.value)
+          : []
+      );
+
+      setAssignments(
+        assignmentResult.status === 'fulfilled'
+          ? getArray(assignmentResult.value)
+          : []
+      );
+
+      setSessions(
+        sessionResult.status === 'fulfilled'
+          ? getArray(sessionResult.value)
+          : []
+      );
+
+      setClasses(
+        classResult.status === 'fulfilled'
+          ? getArray(classResult.value)
+          : []
+      );
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [schoolId]);
+  }, [schoolId, canManageFormerStaff]);
 
   useEffect(() => {
     loadData();
@@ -671,6 +731,66 @@ function StaffManagementPage() {
       setRoleError(getErrorMessage(requestError));
     } finally {
       setRoleSaving(false);
+    }
+  };
+
+  const handleRemoveStaff = async (member) => {
+  const confirmed = window.confirm(
+    `Are you sure you want to remove ${member.full_name} from the active staff directory? Their historical records will be preserved, but their school access will be revoked.`
+  );
+
+  if (!confirmed) return;
+
+  try {
+    setRemovingStaffId(member.id);
+    setError('');
+    setSuccess('');
+
+    await staffService.removeStaff(schoolId, member.id);
+
+    setSuccess(`${member.full_name} has been removed successfully.`);
+
+    setShowDetails(false);
+    setSelectedStaff(null);
+
+    await loadData();
+  } catch (err) {
+    setError(
+      err.response?.data?.detail ||
+      'Unable to remove this staff member.'
+    );
+  } finally {
+    setRemovingStaffId(null);
+  }
+};
+
+  const handleRestoreStaff = async (member) => {
+    const confirmed = window.confirm(
+      `Restore ${member.full_name} to the active staff directory?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setRestoringStaffId(member.id);
+      setError('');
+      setSuccess('');
+
+      await staffService.restoreStaff(schoolId, member.id);
+
+      setSuccess(`${member.full_name} has been restored successfully.`);
+
+      setShowDetails(false);
+      setSelectedStaff(null);
+
+      await loadData();
+    } catch (err) {
+      setError(
+        err.response?.data?.detail ||
+        'Unable to restore this staff member.'
+      );
+    } finally {
+      setRestoringStaffId(null);
     }
   };
 
@@ -1416,7 +1536,9 @@ function StaffManagementPage() {
 
       <section className="staff-panel">
         <div className="staff-tabs">
-          {tabs.map((tab) => {
+          {tabs
+            .filter((tab) => tab.id !== 'former' || canManageFormerStaff)
+            .map((tab) => {
             const Icon = tab.icon;
 
             return (
@@ -1443,21 +1565,25 @@ function StaffManagementPage() {
             <h2>
               {activeTab === 'staff'
                 ? 'Staff directory'
-                : activeTab === 'departments'
-                  ? 'Departments'
-                  : activeTab === 'assignments'
-                    ? 'Class teacher assignments'
-                    : 'School invitations'}
+                : activeTab === 'former'
+                  ? 'Former staff'
+                  : activeTab === 'departments'
+                    ? 'Departments'
+                    : activeTab === 'assignments'
+                      ? 'Class teacher assignments'
+                      : 'School invitations'}
             </h2>
 
             <p>
               {activeTab === 'staff'
                 ? 'View and manage all staff members in this school.'
-                : activeTab === 'departments'
-                  ? 'Organise staff into departments.'
-                  : activeTab === 'assignments'
-                    ? 'Assign teaching staff to classes for each academic session.'
-                    : 'Invite people to join your school and manage their invitations.'}
+                : activeTab === 'former'
+                  ? 'Review former staff records and restore them when appropriate.'
+                  : activeTab === 'departments'
+                    ? 'Organise staff into departments.'
+                    : activeTab === 'assignments'
+                      ? 'Assign teaching staff to classes for each academic session.'
+                      : 'Invite people to join your school and manage their invitations.'}
             </p>
           </div>
 
@@ -1616,6 +1742,17 @@ function StaffManagementPage() {
                             <Pencil size={14} />
                             Edit
                           </button>
+
+                          {canManageFormerStaff && (
+                            <button
+                              type="button"
+                              className="staff-cancel-button"
+                              onClick={() => handleRemoveStaff(item)}
+                              disabled={removingStaffId === item.id}
+                            >
+                              {removingStaffId === item.id ? 'Removing...' : 'Remove'}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1627,8 +1764,92 @@ function StaffManagementPage() {
                 Showing {filteredStaff.length} of {staff.length} staff members
               </div>
             </div>
-          )
-        ) : activeTab === 'departments' ? (
+                    )
+                  ) : activeTab === 'former' ? (
+                    formerStaff.length === 0 ? (
+                      <div className="staff-empty">
+                        <div className="staff-empty-icon">
+                          <UserRound size={27} />
+                        </div>
+
+                        <h3>No former staff records</h3>
+                        <p>
+                          Staff members removed from the active directory will
+                          appear here.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="staff-table-wrapper">
+                        <table className="staff-table">
+                          <thead>
+                            <tr>
+                              <th>Staff member</th>
+                              <th>Staff number</th>
+                              <th>Staff type</th>
+                              <th>Job title</th>
+                              <th>Termination date</th>
+                              <th>Actions</th>
+                            </tr>
+                          </thead>
+
+                          <tbody>
+                            {formerStaff.map((item) => (
+                              <tr key={item.id}>
+                                <td>
+                                  <div className="staff-name-cell">
+                                    <div className="staff-avatar">
+                                      {getInitials(item)}
+                                    </div>
+
+                                    <div>
+                                      <strong>{getStaffName(item)}</strong>
+                                      <span>Former staff</span>
+                                    </div>
+                                  </div>
+                                </td>
+
+                                <td>{item.staff_number}</td>
+
+                                <td>
+                                  {staffTypeLabels[item.staff_type] ||
+                                    item.staff_type ||
+                                    '—'}
+                                </td>
+
+                                <td>{item.job_title || '—'}</td>
+
+                                <td>{formatDate(item.termination_date)}</td>
+
+                                <td>
+                                  <div className="staff-row-actions">
+                                    <button
+                                      type="button"
+                                      className="staff-view-button"
+                                      onClick={() => openDetails(item)}
+                                    >
+                                      <Eye size={14} />
+                                      View
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      className="staff-add-button"
+                                      onClick={() => handleRestoreStaff(item)}
+                                      disabled={restoringStaffId === item.id}
+                                    >
+                                      {restoringStaffId === item.id
+                                        ? 'Restoring...'
+                                        : 'Restore'}
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )
+                  ) : activeTab === 'departments' ? (
           departments.length === 0 ? (
             <div className="staff-empty">
               <div className="staff-empty-icon">
@@ -1987,6 +2208,7 @@ function StaffManagementPage() {
               </div>
             </div>
 
+          {selectedStaff.status !== 'terminated' && (
             <div className="staff-roles-section">
               <div className="staff-roles-heading">
                 <div>
@@ -2175,6 +2397,7 @@ function StaffManagementPage() {
                 </>
               )}
             </div>
+          )}
 
             <div className="staff-details-actions">
               <button
@@ -2185,17 +2408,32 @@ function StaffManagementPage() {
                 Close
               </button>
 
-              <button
-                type="button"
-                className="staff-primary-button"
-                onClick={() => {
-                  setShowDetails(false);
-                  openStaffForm(selectedStaff);
-                }}
-              >
-                <Pencil size={15} />
-                Edit profile
-              </button>
+              {selectedStaff.status === 'terminated' ? (
+                canManageFormerStaff && (
+                  <button
+                    type="button"
+                    className="staff-add-button"
+                    onClick={() => handleRestoreStaff(selectedStaff)}
+                    disabled={restoringStaffId === selectedStaff.id}
+                  >
+                    {restoringStaffId === selectedStaff.id
+                      ? 'Restoring...'
+                      : 'Restore staff'}
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  className="staff-primary-button"
+                  onClick={() => {
+                    setShowDetails(false);
+                    openStaffForm(selectedStaff);
+                  }}
+                >
+                  <Pencil size={15} />
+                  Edit profile
+                </button>
+              )}
             </div>
           </div>
         </div>

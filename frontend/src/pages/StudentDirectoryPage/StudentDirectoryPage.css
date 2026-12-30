@@ -770,3 +770,130 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Active and former student directory navigation */
+
+.student-directory-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 0 22px 18px;
+  border-bottom: 1px solid #f0f1f5;
+}
+
+.student-directory-tabs button {
+  padding: 10px 16px;
+  border: 1px solid #e7e5ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #737386;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.student-directory-tabs button:hover {
+  border-color: #8d7be5;
+  color: #6248d8;
+}
+
+.student-directory-tabs button.active {
+  border-color: #6248d8;
+  background: #f3f0ff;
+  color: #6248d8;
+}
+
+/* Student row actions */
+
+.student-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.student-remove-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid #f1d7d7;
+  border-radius: 7px;
+  background: #fff7f7;
+  color: #bd4545;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.student-remove-button:hover:not(:disabled) {
+  border-color: #d99a9a;
+  background: #ffeded;
+}
+
+.student-remove-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.student-details-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 20px 0;
+}
+
+.student-former-label {
+  color: #64846b;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+@media (max-width: 560px) {
+  .student-directory-tabs {
+    padding: 0 14px 15px;
+  }
+
+  .student-directory-tabs button {
+    flex: 1;
+    padding: 10px 8px;
+    font-size: 11px;
+  }
+
+  .student-row-actions {
+    gap: 9px;
+  }
+
+  .student-remove-button {
+    padding: 7px;
+  }
+}
+
+.student-restore-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 13px;
+  border: 1px solid #64846b;
+  border-radius: 8px;
+  background: #edf4ed;
+  color: #426448;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.student-restore-button:hover {
+  background: #64846b;
+  color: #ffffff;
+}
+
+.student-restore-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

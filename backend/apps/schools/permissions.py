@@ -251,3 +251,32 @@ class HasSchoolPermission(IsActiveSchoolMember):
         )
 
         return selected_access or other_role_access
+
+class IsSchoolOwnerOrITAdministrator(IsActiveSchoolMember):
+    """
+    Allows only the School Owner or IT Administrator
+    selected membership to perform school record removals.
+    """
+
+    message = (
+        "Only the School Owner or IT Administrator "
+        "can remove students or staff from this school."
+    )
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+
+        membership = getattr(
+            request,
+            "school_membership",
+            None,
+        )
+
+        if membership is None:
+            return False
+
+        return membership.role in (
+            SchoolMembership.Role.SCHOOL_OWNER,
+            SchoolMembership.Role.IT_ADMINISTRATOR,
+        )

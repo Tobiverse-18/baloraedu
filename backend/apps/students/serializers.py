@@ -1,7 +1,11 @@
 
 from rest_framework import serializers
 
-from apps.academics.models import AcademicSession, SchoolClass
+from apps.academics.models import (
+    AcademicSession,
+    AcademicTerm,
+    SchoolClass,
+)
 from apps.students.models import (
     Student,
     Guardian,
@@ -13,6 +17,7 @@ from apps.students.models import (
 
 class StudentSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(read_only=True)
+    current_class = serializers.SerializerMethodField()
 
     class Meta:
         model = Student
@@ -24,6 +29,7 @@ class StudentSerializer(serializers.ModelSerializer):
             "middle_name",
             "last_name",
             "full_name",
+            "current_class",
             "date_of_birth",
             "gender",
             "email",
@@ -72,6 +78,40 @@ class StudentSerializer(serializers.ModelSerializer):
                 fields.pop(field, None)
 
         return fields
+
+    def get_current_class(self, obj):
+        enrollments = getattr(
+            obj,
+            "current_active_enrollments",
+            None,
+        )
+
+        if enrollments is None:
+            current_session = AcademicSession.objects.filter(
+                school=obj.school,
+                is_current=True,
+            ).first()
+
+            if current_session is None:
+                return "Not assigned"
+
+            enrollment = (
+                StudentEnrollment.objects.filter(
+                    school=obj.school,
+                    student=obj,
+                    session=current_session,
+                    status=StudentEnrollment.Status.ACTIVE,
+                )
+                .select_related("school_class")
+                .first()
+            )
+        else:
+            enrollment = enrollments[0] if enrollments else None
+
+        if enrollment is None:
+            return "Not assigned"
+
+        return enrollment.school_class.full_name
 
 
     def validate_admission_number(self, value):
@@ -542,3 +582,92 @@ class StudentEnrollmentSerializer(serializers.ModelSerializer):
                 })
 
         return attrs
+class StudentDashboardProfileSerializer(serializers.ModelSerializer):
+    full_name = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = Student
+        fields = [
+            "id",
+            "admission_number",
+            "first_name",
+            "middle_name",
+            "last_name",
+            "full_name",
+            "date_of_birth",
+            "gender",
+            "email",
+            "phone_number",
+            "status",
+            "admission_date",
+        ]
+
+
+class StudentDashboardEnrollmentSerializer(serializers.ModelSerializer):
+    session_id = serializers.UUIDField(
+        source="session.id",
+        read_only=True,
+    )
+
+    class_id = serializers.UUIDField(
+        source="school_class.id",
+        read_only=True,
+    )
+
+    session_name = serializers.CharField(
+        source="session.name",
+        read_only=True,
+    )
+
+    class_name = serializers.CharField(
+        source="school_class.full_name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = StudentEnrollment
+        fields = [
+            "session_id",
+            "class_id",
+            "session_name",
+            "class_name",
+            "enrollment_date",
+            "status",
+        ]
+
+
+class StudentDashboardSessionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AcademicSession
+        fields = [
+            "name",
+            "start_date",
+            "end_date",
+        ]
+
+
+class StudentDashboardTermSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AcademicTerm
+        fields = [
+            "name",
+            "term_number",
+            "start_date",
+            "end_date",
+        ]
+
+
+class StudentDashboardSerializer(serializers.Serializer):
+    student = StudentDashboardProfileSerializer(read_only=True)
+    current_session = StudentDashboardSessionSerializer(
+        read_only=True,
+        allow_null=True,
+    )
+    current_term = StudentDashboardTermSerializer(
+        read_only=True,
+        allow_null=True,
+    )
+    current_enrollment = StudentDashboardEnrollmentSerializer(
+        read_only=True,
+        allow_null=True,
+    )

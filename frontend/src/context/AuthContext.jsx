@@ -12,6 +12,8 @@ import authService from '../services/authService';
 import tokenStorage from '../services/tokenStorage';
 import { useSchool } from '../hooks/useSchool';
 
+const LOGOUT_REDIRECT_KEY = 'balora_logout_redirect';
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -27,11 +29,31 @@ export function AuthProvider({ children }) {
     return data.user;
   }, [clearSelection]);
 
+  // Save the school login URL for logout redirection.
+  const setLogoutRedirect = useCallback((path) => {
+    if (
+      typeof path === 'string' &&
+      /^\/[^/]+$/.test(path) &&
+      !['/login', '/register', '/schools'].includes(path)
+    ) {
+      sessionStorage.setItem(LOGOUT_REDIRECT_KEY, path);
+    }
+  }, []);
+
   const logout = useCallback(async () => {
+    const redirectTo = sessionStorage.getItem(LOGOUT_REDIRECT_KEY);
+
     try {
       await authService.logout();
     } finally {
       tokenStorage.clearTokens();
+      sessionStorage.removeItem(LOGOUT_REDIRECT_KEY);
+
+      if (redirectTo) {
+        window.location.replace(redirectTo);
+        return;
+      }
+
       clearSelection();
       setUser(null);
     }
@@ -93,6 +115,7 @@ export function AuthProvider({ children }) {
       login,
       logout,
       refreshUser,
+      setLogoutRedirect,
     }),
     [
       user,
@@ -100,6 +123,7 @@ export function AuthProvider({ children }) {
       login,
       logout,
       refreshUser,
+      setLogoutRedirect,
     ]
   );
 

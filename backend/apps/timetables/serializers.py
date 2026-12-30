@@ -193,6 +193,16 @@ class TimetableEntrySerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    period_start_time = serializers.TimeField(
+        source="period.start_time",
+        read_only=True,
+    )
+
+    period_end_time = serializers.TimeField(
+        source="period.end_time",
+        read_only=True,
+    )
+
     classroom_name = serializers.CharField(
         source="classroom.name",
         read_only=True,
@@ -224,6 +234,8 @@ class TimetableEntrySerializer(serializers.ModelSerializer):
             "subject_name",
             "period",
             "period_name",
+            "period_start_time",
+            "period_end_time",
             "classroom",
             "classroom_name",
             "created_at",
@@ -232,6 +244,8 @@ class TimetableEntrySerializer(serializers.ModelSerializer):
         read_only_fields = (
             "id",
             "period_name",
+            "period_start_time",
+            "period_end_time",
             "classroom_name",
             "created_at",
             "updated_at",

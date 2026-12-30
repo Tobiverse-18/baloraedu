@@ -96,7 +96,7 @@ function SchoolInvitationPage() {
       return;
     }
 
-    navigate(`/school/${slug}/invitation/${destination}`);
+    navigate(`/${slug}/invitation/${destination}`);
   };
 
   // Ensure the invitation token exists before acceptance.

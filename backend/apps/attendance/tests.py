@@ -1372,3 +1372,40 @@ class AttendanceAPITests(APITestCase):
             response.status_code,
             status.HTTP_404_NOT_FOUND,
         )
+
+    def test_non_active_student_cannot_access_own_attendance_history(self):
+        student_user = User.objects.create_user(
+            email="inactive_history_student@example.com",
+            password="TestPassword123!",
+            first_name="John",
+            last_name="Doe",
+        )
+
+        SchoolMembership.objects.create(
+            school=self.school,
+            user=student_user,
+            role=SchoolMembership.Role.STUDENT,
+            status=SchoolMembership.Status.ACTIVE,
+        )
+
+        self.student.user = student_user
+        self.student.save()
+
+        non_active_statuses = [
+            Student.Status.INACTIVE,
+            Student.Status.GRADUATED,
+            Student.Status.TRANSFERRED,
+            Student.Status.WITHDRAWN,
+        ]
+
+        for student_status in non_active_statuses:
+            with self.subTest(student_status=student_status):
+                self.student.status = student_status
+                self.student.save(update_fields=["status"])
+
+                response = self.get_history(user=student_user)
+
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_403_FORBIDDEN,
+                )

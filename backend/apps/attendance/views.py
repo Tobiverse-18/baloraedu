@@ -1,5 +1,6 @@
 
 from datetime import timedelta
+from apps.students.permissions import ensure_active_student_profile
 
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
@@ -427,6 +428,12 @@ class AttendanceHistoryView(AttendanceSchoolMixin, APIView):
         school = self.get_school()
         membership = self.get_membership(school)
 
+        if membership.role == SchoolMembership.Role.STUDENT:
+            ensure_active_student_profile(
+                user=request.user,
+                school=school,
+            )
+
         query_serializer = AttendanceHistoryQuerySerializer(
             data=request.query_params,
         )
@@ -643,7 +650,13 @@ class AttendanceHistoryView(AttendanceSchoolMixin, APIView):
 
                     if (
                         status_filter == "unrecorded"
-                        or (status_filter is None and student_id)
+                        or (
+                            status_filter is None
+                            and (
+                                student_id
+                                or membership.role == SchoolMembership.Role.STUDENT
+                            )
+                        )
                     ):
                         daily_records.append({
                             "attendance_id": None,

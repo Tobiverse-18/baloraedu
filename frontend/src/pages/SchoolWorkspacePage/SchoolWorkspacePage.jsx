@@ -78,7 +78,7 @@ const navigationItems = [
   {
     label: 'Timetable',
     icon: CalendarDays,
-    path: 'timetable',
+    path: 'timetable/builder',
     description: 'School schedules',
   },
   {

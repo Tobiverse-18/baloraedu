@@ -2,6 +2,7 @@
 from django.urls import path
 
 from .views import (
+    StudentTimetableView,
     TimetableListCreateView,
     TimetableDetailView,
     TimetableEntryCreateView,
@@ -64,5 +65,10 @@ urlpatterns = [
         "<uuid:timetable_id>/return-to-draft/",
         TimetableReturnToDraftView.as_view(),
         name="timetable-return-to-draft",
+    ),
+    path(
+        "student/",
+        StudentTimetableView.as_view(),
+        name="student-timetable",
     ),
 ]

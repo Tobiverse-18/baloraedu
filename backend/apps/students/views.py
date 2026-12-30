@@ -1,18 +1,36 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.shortcuts import get_object_or_404
+from django.db.models import Prefetch
+from rest_framework.response import Response
+
+from django.db import IntegrityError, transaction
+from rest_framework.views import APIView
+from apps.schools.permissions import (
+    IsActiveSchoolMember,
+    IsSchoolOwnerOrITAdministrator,
+)
+
+from apps.students.permissions import (
+    HasStudentPermission,
+    ensure_active_student_profile,
+)
 
 from rest_framework import generics
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
+from apps.schools.permissions import IsActiveSchoolMember
 
 from apps.schools.models import School, SchoolMembership
 from apps.students.models import Student, StudentEnrollment
 from apps.students.permissions import HasStudentPermission
+from apps.academics.models import AcademicSession
 from apps.students.serializers import (
     StudentSerializer,
     StudentEnrollmentSerializer,
+    StudentDashboardSerializer,
 )
+
 
 
 class StudentSchoolQuerysetMixin:
@@ -51,6 +69,12 @@ class StudentSchoolQuerysetMixin:
                     "You do not have an active selected membership in this school."
                 )
 
+            if membership.role == SchoolMembership.Role.STUDENT:
+                ensure_active_student_profile(
+                    user=self.request.user,
+                    school=school,
+                )
+
             self._membership = membership
 
         return self._membership
@@ -78,7 +102,7 @@ class StudentSchoolQuerysetMixin:
 
 class StudentListCreateView(
     StudentSchoolQuerysetMixin,
-    generics.ListCreateAPIView,
+    generics.ListAPIView,
 ):
     permission_classes = [
         IsAuthenticated,
@@ -88,18 +112,70 @@ class StudentListCreateView(
     serializer_class = StudentSerializer
 
     def get_queryset(self):
-        return self.get_student_queryset()
+        queryset = self.get_student_queryset().filter(
+            status=Student.Status.ACTIVE
+        )
+
+        current_session = AcademicSession.objects.filter(
+            school=self.get_school(),
+            is_current=True,
+        ).first()
+
+        if current_session is None:
+            return queryset
+
+        current_enrollments = (
+            StudentEnrollment.objects.filter(
+                school=self.get_school(),
+                session=current_session,
+                status=StudentEnrollment.Status.ACTIVE,
+            )
+            .select_related(
+                "school_class",
+                "school_class__class_level",
+            )
+        )
+
+        return queryset.prefetch_related(
+            Prefetch(
+                "enrollments",
+                queryset=current_enrollments,
+                to_attr="current_active_enrollments",
+            )
+        )
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
         context["school"] = self.get_school()
         return context
 
-    def perform_create(self, serializer):
-        serializer.save(
-            school=self.get_school()
+
+class FormerStudentListView(
+    StudentSchoolQuerysetMixin,
+    generics.ListAPIView,
+):
+    """
+    List students removed from the school's active directory.
+
+    Only the School Owner and IT Administrator can access this view.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsSchoolOwnerOrITAdministrator,
+    ]
+
+    serializer_class = StudentSerializer
+
+    def get_queryset(self):
+        return self.get_student_queryset().filter(
+            status=Student.Status.INACTIVE
         )
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["school"] = self.get_school()
+        return context
 
 class StudentDetailView(
     StudentSchoolQuerysetMixin,
@@ -123,7 +199,60 @@ class StudentDetailView(
         context["school"] = self.get_school()
         return context
 
+class StudentRemovalView(
+    StudentSchoolQuerysetMixin,
+    APIView,
+):
+    """
+    Soft-remove a student from the school's active records.
 
+    Only the School Owner and IT Administrator can perform this action.
+    The student profile and historical records are preserved.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsSchoolOwnerOrITAdministrator,
+    ]
+
+    def post(self, request, school_id, student_id):
+        school = self.get_school()
+
+        with transaction.atomic():
+            student = get_object_or_404(
+                Student.objects.select_for_update(),
+                school=school,
+                id=student_id,
+            )
+
+            if student.status != Student.Status.ACTIVE:
+                raise ValidationError({
+                    "detail": "This student is already inactive."
+                })
+
+            linked_user_id = student.user_id
+
+            # Save the profile before revoking its membership.
+            student.status = Student.Status.INACTIVE
+            student.save()
+
+            if linked_user_id:
+                SchoolMembership.objects.filter(
+                    school=school,
+                    user_id=linked_user_id,
+                    status=SchoolMembership.Status.ACTIVE,
+                ).update(
+                    status=SchoolMembership.Status.REVOKED
+                )
+
+        return Response({
+            "detail": (
+                f"{student.full_name} has been removed from "
+                "the school's active student directory."
+            ),
+            "student_id": str(student.id),
+            "status": Student.Status.INACTIVE,
+        })
 class StudentEnrollmentListCreateView(
     StudentSchoolQuerysetMixin,
     generics.ListCreateAPIView,
@@ -259,3 +388,146 @@ class StudentEnrollmentDetailView(
                     "Please refresh and try again."
                 )
             })
+
+
+class StudentDashboardView(StudentSchoolQuerysetMixin, generics.GenericAPIView):
+    permission_classes = [
+        IsAuthenticated,
+        IsActiveSchoolMember,
+    ]
+    serializer_class = StudentDashboardSerializer
+
+    def get(self, request, *args, **kwargs):
+        membership = self.get_membership()
+
+        if membership.role != SchoolMembership.Role.STUDENT:
+            raise PermissionDenied(
+                "This dashboard is only available to student accounts."
+            )
+
+        student = get_object_or_404(
+            Student.objects.filter(
+                school=self.get_school(),
+                user=request.user,
+            ),
+        )
+
+        current_session = AcademicSession.objects.filter(
+            school=self.get_school(),
+            is_current=True,
+        ).first()
+
+        current_term = None
+        current_enrollment = None
+
+        if current_session:
+            current_term = current_session.terms.filter(
+                is_current=True,
+            ).first()
+
+            current_enrollment = (
+                StudentEnrollment.objects.filter(
+                    school=self.get_school(),
+                    student=student,
+                    session=current_session,
+                    status=StudentEnrollment.Status.ACTIVE,
+                )
+                .select_related(
+                    "session",
+                    "school_class",
+                    "school_class__class_level",
+                )
+                .first()
+            )
+
+        data = {
+            "student": student,
+            "current_session": current_session,
+            "current_term": current_term,
+            "current_enrollment": current_enrollment,
+        }
+
+        serializer = self.get_serializer(data)
+        return Response(serializer.data)
+
+
+class StudentRestoreView(
+    StudentSchoolQuerysetMixin,
+    APIView,
+):
+    """
+    Restore a former student to the school's active directory.
+
+    Reuses the existing student profile and school membership.
+    Only the School Owner and IT Administrator can restore students.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsSchoolOwnerOrITAdministrator,
+    ]
+
+    def post(self, request, school_id, student_id):
+        school = self.get_school()
+
+        with transaction.atomic():
+            student = get_object_or_404(
+                Student.objects.select_for_update(),
+                school=school,
+                id=student_id,
+            )
+
+            if student.status != Student.Status.INACTIVE:
+                raise ValidationError({
+                    "detail": "Only inactive students can be restored."
+                })
+
+            # Reactivate the existing school membership first.
+            if student.user_id:
+                membership = (
+                    SchoolMembership.objects.select_for_update()
+                    .filter(
+                        school=school,
+                        user_id=student.user_id,
+                        role=SchoolMembership.Role.STUDENT,
+                    )
+                    .first()
+                )
+
+                if membership is None:
+                    raise ValidationError({
+                        "detail": (
+                            "The student's existing school membership "
+                            "could not be found. Contact support."
+                        )
+                    })
+
+                if membership.status not in (
+                    SchoolMembership.Status.REVOKED,
+                    SchoolMembership.Status.ACTIVE,
+                ):
+                    raise ValidationError({
+                        "detail": (
+                            "The student's membership is not revoked. "
+                            "Please review its current status first."
+                        )
+                    })
+
+                membership.status = SchoolMembership.Status.ACTIVE
+                membership.save(update_fields=[
+                    "status",
+                    "updated_at",
+                ])
+
+            # The membership is now active, so Student.clean() passes.
+            student.status = Student.Status.ACTIVE
+            student.save()
+
+        return Response({
+            "detail": (
+                f"{student.full_name} has been successfully "
+                "restored to the active student directory."
+            ),
+            "student_id": str(student.id),
+            "status": Student.Status.ACTIVE,
+        })

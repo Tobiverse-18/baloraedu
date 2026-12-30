@@ -132,7 +132,7 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
       if (invitationStorage.getToken()) {
         navigate('/accept-invitation', { replace: true });
       } else {
-        navigate(`/school/${slug}/invitation`, { replace: true });
+        navigate(`/${slug}/invitation`, { replace: true });
       }
 
       return;
@@ -140,7 +140,7 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
 
     if (!schoolMode || !school) return;
 
-    navigate(`/school/${slug}`, {
+    navigate(`/${slug}/application`, {
       replace: true,
       state: {
         requestedRole: selectedRole,
@@ -324,7 +324,7 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
       ) {
         navigate(
           invitationMode
-            ? `/school/${slug}/invitation/login`
+            ? `/${slug}/invitation/login`
             : '/login',
           {
             replace: true,
@@ -492,7 +492,7 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
 
         {recoveryMode === 'login' && (
           <Link
-            to={`/school/${slug}/login`}
+            to={`/${slug}`}
             state={{ requestedRole: selectedRole }}
             className="register-submit-button"
           >
@@ -503,7 +503,7 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
 
         {recoveryMode === 'application' && (
           <Link
-            to={`/school/${slug}`}
+            to={`/${slug}/application`}
             state={{ requestedRole: selectedRole }}
             className="register-submit-button"
           >
@@ -735,9 +735,9 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
             <Link
               to={
                 invitationMode
-                  ? `/school/${slug}/invitation/login`
+                  ? `/${slug}/invitation/login`
                   : schoolMode
-                    ? `/school/${slug}/login`
+                    ? `/${slug}`
                     : '/login'
               }
               state={{

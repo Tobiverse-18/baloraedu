@@ -42,7 +42,7 @@ function LoginPage({ schoolMode = false, invitationMode = false }) {
   const location = useLocation();
   const { slug } = useParams();
 
-  const { login, isAuthenticated } = useAuth();
+  const { login, isAuthenticated, setLogoutRedirect } = useAuth();
   const { selectSchool } = useSchool();
 
   const successMessage = location.state?.message || '';
@@ -127,21 +127,16 @@ function LoginPage({ schoolMode = false, invitationMode = false }) {
 
   // Open the workspace using the selected membership.
   const openSchoolWorkspace = (membership) => {
-    if (!membership?.school?.id || !membership?.role) {
-      setError(
-        'We could not verify your school membership. Please try again.'
-      );
-      return;
-    }
+    const schoolId = membership.school.id;
 
-    selectSchool(
-      membership.school.id,
-      membership.role
-    );
+    selectSchool(schoolId, membership.role);
 
-    navigate(`/schools/${membership.school.id}`, {
-      replace: true,
-    });
+    const destination =
+      membership.role === 'student'
+        ? `/schools/${schoolId}/student`
+        : `/schools/${schoolId}`;
+
+    navigate(destination, { replace: true });
   };
 
   // Check whether the user has a restricted employee or school membership.
@@ -177,6 +172,8 @@ function LoginPage({ schoolMode = false, invitationMode = false }) {
 
     if (!schoolMode || !school) return;
 
+    setLogoutRedirect(`/${slug}`);
+
     let mounted = true;
 
     const resolveExistingMembership = async () => {
@@ -211,7 +208,7 @@ function LoginPage({ schoolMode = false, invitationMode = false }) {
 
         // No restricted relationship exists.
         // Continue to the public school page.
-        navigate(`/school/${slug}`, {
+        navigate(`/${slug}/application`, {
           replace: true,
           state: {
             requestedRole,
@@ -353,6 +350,7 @@ function LoginPage({ schoolMode = false, invitationMode = false }) {
       }
 
       if (schoolMode) {
+        setLogoutRedirect(`/${slug}`);
         if (!school) {
           setError(
             'The school information is unavailable. Please try again.'
@@ -384,7 +382,7 @@ function LoginPage({ schoolMode = false, invitationMode = false }) {
 
         // No restriction exists. Continue with the public flow.
         if (!requestedRole) {
-          navigate(`/school/${slug}`, {
+          navigate(`/${slug}/application`, {
             replace: true,
           });
           return;
@@ -772,17 +770,15 @@ function LoginPage({ schoolMode = false, invitationMode = false }) {
         {!isAuthenticated && (
           <div className="login-register-prompt">
             Don't have an account?
-
             <Link
               to={
                 invitationMode
-                  ? `/school/${slug}/invitation/register`
+                  ? `/${slug}/invitation/register`
                   : schoolMode
-                    ? `/school/${slug}/register`
+                    ? `/${slug}/register`
                     : '/register'
               }
               state={{
-                from: location.state?.from,
                 requestedRole,
               }}
             >
@@ -793,7 +789,7 @@ function LoginPage({ schoolMode = false, invitationMode = false }) {
 
         {isAuthenticated && applicationFailed && (
           <div className="login-register-prompt">
-            <Link to={`/school/${slug}`}>
+            <Link to={`/${slug}/application`}>
               Return to school profile
             </Link>
           </div>

@@ -11,6 +11,27 @@ const staffService = {
     return response.data;
   },
 
+  async getFormerStaff(schoolId) {
+    const response = await api.get(
+      `/schools/${schoolId}/staff/profiles/former/`
+    );
+    return response.data;
+  },
+
+  async removeStaff(schoolId, staffId) {
+    const response = await api.post(
+      `/schools/${schoolId}/staff/profiles/${staffId}/remove/`
+    );
+    return response.data;
+  },
+
+  async restoreStaff(schoolId, staffId) {
+    const response = await api.post(
+      `/schools/${schoolId}/staff/profiles/${staffId}/restore/`
+    );
+    return response.data;
+  },
+
   async getStaffMember(schoolId, staffId) {
     const response = await api.get(
       `/schools/${schoolId}/staff/profiles/${staffId}/`

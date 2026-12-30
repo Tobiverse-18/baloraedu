@@ -9,6 +9,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.staff.models import StaffProfile
+from apps.students.models import Student
 from unittest.mock import patch
 
 from apps.accounts.models import User
@@ -541,48 +542,115 @@ class SchoolMembershipApplicationAPITests(TestCase):
             str(staff_profile.id),
         )
 
-    def test_parent_and_student_approvals_do_not_create_staff_profiles(self):
-        for role in (
-            SchoolMembershipApplication.RequestedRole.PARENT,
-            SchoolMembershipApplication.RequestedRole.STUDENT,
-        ):
-            with self.subTest(role=role):
-                applicant = self.create_user(
-                    f"{role}@applications.test"
-                )
-                application = self.create_application(
-                    applicant=applicant,
-                    role=role,
-                )
+    def test_student_approval_creates_student_profile(self):
+        applicant = self.create_user("student@applications.test")
+        application = self.create_application(
+            applicant=applicant,
+            role=SchoolMembershipApplication.RequestedRole.STUDENT,
+        )
 
-                self.authenticate(self.owner)
+        self.authenticate(self.owner)
 
-                response = self.client.post(
-                    self.manage_url,
-                    {
-                        "application_id": str(application.id),
-                        "decision": "approve",
-                    },
-                    format="json",
-                )
+        response = self.client.post(
+            self.manage_url,
+            {
+                "application_id": str(application.id),
+                "decision": "approve",
+            },
+            format="json",
+        )
 
-                self.assertEqual(
-                    response.status_code,
-                    status.HTTP_200_OK,
-                )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
 
-                self.assertFalse(
-                    StaffProfile.objects.filter(
-                        school=self.school,
-                        user=applicant,
-                    ).exists()
-                )
+        membership = SchoolMembership.objects.get(
+            school=self.school,
+            user=applicant,
+            role=SchoolMembership.Role.STUDENT,
+        )
 
-                self.assertIsNone(
-                    response.data["staff_profile"]
-                )
+        self.assertEqual(
+            membership.status,
+            SchoolMembership.Status.ACTIVE,
+        )
 
-                self.client.force_authenticate(user=None)
+        student = Student.objects.get(
+            school=self.school,
+            user=applicant,
+        )
+
+        self.assertEqual(student.first_name, applicant.first_name)
+        self.assertEqual(student.last_name, applicant.last_name)
+        self.assertEqual(student.email, applicant.email)
+        self.assertTrue(
+            student.admission_number.startswith("STU-")
+        )
+        self.assertEqual(len(student.admission_number), 14)
+
+        self.assertEqual(
+            Student.objects.filter(
+                school=self.school,
+                user=applicant,
+            ).count(),
+            1,
+        )
+
+        self.assertFalse(
+            StaffProfile.objects.filter(
+                school=self.school,
+                user=applicant,
+            ).exists()
+        )
+
+        self.assertEqual(
+            response.data["student_profile"]["id"],
+            str(student.id),
+        )
+        self.assertEqual(
+            response.data["student_profile"]["admission_number"],
+            student.admission_number,
+        )
+        self.assertIsNone(response.data["staff_profile"])
+
+        self.client.force_authenticate(user=None)
+
+    def test_parent_approval_does_not_create_student_or_staff_profile(self):
+        applicant = self.create_user("parent@applications.test")
+        application = self.create_application(
+            applicant=applicant,
+            role=SchoolMembershipApplication.RequestedRole.PARENT,
+        )
+
+        self.authenticate(self.owner)
+
+        response = self.client.post(
+            self.manage_url,
+            {
+                "application_id": str(application.id),
+                "decision": "approve",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.assertFalse(
+            Student.objects.filter(
+                school=self.school,
+                user=applicant,
+            ).exists()
+        )
+
+        self.assertFalse(
+            StaffProfile.objects.filter(
+                school=self.school,
+                user=applicant,
+            ).exists()
+        )
+
+        self.assertIsNone(response.data["student_profile"])
+        self.assertIsNone(response.data["staff_profile"])
+
+        self.client.force_authenticate(user=None)
 
     def test_admin_can_approve_application(self):
         admin = self.create_admin()

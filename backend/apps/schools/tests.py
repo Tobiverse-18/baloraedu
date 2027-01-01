@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 
 from apps.schools.permission_registry import SCHOOL_PERMISSION_CHOICES
 
-from .models import School, SchoolMembership
+from .models import School, SchoolMembership, SchoolSlugAlias
 from .permissions import IsActiveSchoolMember
 from apps.staff.models import StaffProfile
 
@@ -1681,3 +1681,117 @@ class MySchoolAccessStatusAPITests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.data["restricted"])
         self.assertEqual(response.data["reason"], "membership_revoked")
+
+class SchoolSlugGenerationTests(TestCase):
+
+    def test_first_school_gets_clean_slug(self):
+        school = School.objects.create(
+            name="Goodness Academy"
+        )
+
+        self.assertEqual(
+            school.slug,
+            "goodness-academy",
+        )
+
+    def test_duplicate_school_names_get_unique_slugs(self):
+        first = School.objects.create(
+            name="Goodness Academy"
+        )
+
+        second = School.objects.create(
+            name="Goodness Academy"
+        )
+
+        third = School.objects.create(
+            name="Goodness Academy"
+        )
+
+        self.assertEqual(first.slug, "goodness-academy")
+        self.assertEqual(second.slug, "goodness-academy-2")
+        self.assertEqual(third.slug, "goodness-academy-3")
+
+    def test_existing_slug_is_preserved(self):
+        school = School.objects.create(
+            name="Goodness Academy",
+            slug="goodness-academy-custom",
+        )
+
+        school.name = "Goodness International Academy"
+        school.save()
+
+        self.assertEqual(
+            school.slug,
+            "goodness-academy-custom",
+        )
+
+class PublicSchoolSlugLookupTests(TestCase):
+
+    def setUp(self):
+        self.client = APIClient()
+
+        self.school = School.objects.create(
+            name="Goodness Academy",
+            status=School.Status.ACTIVE,
+        )
+
+    def test_current_slug_returns_school(self):
+        url = reverse(
+            "public-school-detail",
+            kwargs={"slug": self.school.slug},
+        )
+
+        response = self.client.get(url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertEqual(
+            response.data["slug"],
+            self.school.slug,
+        )
+
+    def test_old_slug_alias_returns_canonical_school_slug(self):
+        old_slug = "goodness-academy-ed7786ed"
+
+        SchoolSlugAlias.objects.create(
+            school=self.school,
+            slug=old_slug,
+        )
+
+        url = reverse(
+            "public-school-detail",
+            kwargs={"slug": old_slug},
+        )
+
+        response = self.client.get(url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertEqual(
+            response.data["id"],
+            str(self.school.id),
+        )
+
+        self.assertEqual(
+            response.data["slug"],
+            self.school.slug,
+        )
+
+    def test_unknown_slug_returns_404(self):
+        url = reverse(
+            "public-school-detail",
+            kwargs={"slug": "school-that-does-not-exist"},
+        )
+
+        response = self.client.get(url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_404_NOT_FOUND,
+        )

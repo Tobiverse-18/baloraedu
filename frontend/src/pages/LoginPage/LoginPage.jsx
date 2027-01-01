@@ -16,12 +16,15 @@ import {
 } from 'lucide-react';
 
 import AuthLayout from '../../layouts/AuthLayout/AuthLayout';
+import { getSchoolWorkspacePath } from '../../utils/schoolRoleRouting';
 import { useAuth } from '../../hooks/useAuth';
 import { useSchool } from '../../hooks/useSchool';
 
 import applicationService from '../../services/applicationService';
 import invitationStorage from '../../services/invitationStorage';
-import schoolService from '../../services/schoolService';
+import schoolService, {
+  redirectToCanonicalSchoolSlug,
+} from '../../services/schoolService';
 
 import './LoginPage.css';
 
@@ -68,47 +71,66 @@ function LoginPage({ schoolMode = false, invitationMode = false }) {
   const [membershipChecking, setMembershipChecking] = useState(false);
   const [restrictedAccess, setRestrictedAccess] = useState(null);
 
-  // Load school information for school login and invitation login.
-  useEffect(() => {
-    if ((!schoolMode && !invitationMode) || !slug) return;
+    // Load school information for school login and invitation login.
+    useEffect(() => {
+      if ((!schoolMode && !invitationMode) || !slug) return;
 
-    let mounted = true;
+      let mounted = true;
 
-    const loadSchool = async () => {
-      try {
-        setSchoolLoading(true);
-        setSchoolError('');
+      const loadSchool = async () => {
+        try {
+          setSchoolLoading(true);
+          setSchoolError('');
 
-        const data = await schoolService.getPublicSchool(slug);
+          const data = await schoolService.getPublicSchool(slug);
 
-        if (mounted) {
-          setSchool(data);
+          if (mounted) {
+            if (
+              redirectToCanonicalSchoolSlug(
+                data,
+                slug,
+                location,
+                navigate
+              )
+            ) {
+              return;
+            }
 
-          if (schoolMode && !data.accepting_applications) {
+            setSchool(data);
+
+            if (schoolMode && !data.accepting_applications) {
+              setSchoolError(
+                'This school is currently not accepting applications.'
+              );
+            }
+          }
+        } catch {
+          if (mounted) {
             setSchoolError(
-              'This school is currently not accepting applications.'
+              'Unable to load this school. It may no longer be available.'
             );
           }
+        } finally {
+          if (mounted) {
+            setSchoolLoading(false);
+          }
         }
-      } catch {
-        if (mounted) {
-          setSchoolError(
-            'Unable to load this school. It may no longer be available.'
-          );
-        }
-      } finally {
-        if (mounted) {
-          setSchoolLoading(false);
-        }
-      }
-    };
+      };
 
-    loadSchool();
+      loadSchool();
 
-    return () => {
-      mounted = false;
-    };
-  }, [schoolMode, invitationMode, slug]);
+      return () => {
+        mounted = false;
+      };
+    }, [
+      schoolMode,
+      invitationMode,
+      slug,
+      location.pathname,
+      location.search,
+      location.hash,
+      navigate,
+    ]);
 
   // Find the user's accessible memberships at the current school.
   const findSchoolMemberships = async () => {
@@ -131,10 +153,10 @@ function LoginPage({ schoolMode = false, invitationMode = false }) {
 
     selectSchool(schoolId, membership.role);
 
-    const destination =
-      membership.role === 'student'
-        ? `/schools/${schoolId}/student`
-        : `/schools/${schoolId}`;
+    const destination = getSchoolWorkspacePath(
+      schoolId,
+      membership.role
+    );
 
     navigate(destination, { replace: true });
   };

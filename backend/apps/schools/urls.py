@@ -9,6 +9,7 @@ from .views import (
     SchoolMemberPermissionDetailView,
     MySchoolPermissionsView,
     SchoolInvitationListCreateView,
+    ParentRegistrationView,
     SchoolInvitationRevokeView,
     AcceptSchoolInvitationView,
     SchoolMembershipApplicationCreateView,
@@ -16,6 +17,7 @@ from .views import (
     MySchoolMembershipApplicationListView,
     PublicSchoolDetailView,
     MySchoolAccessStatusView,
+    SchoolBrandingView,
 )
 
 
@@ -133,5 +135,15 @@ urlpatterns = [
         "<uuid:school_id>/my-access-status/",
         MySchoolAccessStatusView.as_view(),
         name="my-school-access-status",
+    ),
+    path(
+        "<uuid:school_id>/branding/",
+        SchoolBrandingView.as_view(),
+        name="school-branding",
+    ),
+    path(
+        "<uuid:school_id>/parent-registration/",
+        ParentRegistrationView.as_view(),
+        name="parent-registration",
     ),
 ]

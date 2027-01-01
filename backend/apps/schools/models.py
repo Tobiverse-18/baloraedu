@@ -91,13 +91,47 @@ class School(models.Model):
     def save(self, *args, **kwargs):
         if not self.slug:
             base_slug = slugify(self.name) or "school"
-            self.slug = f"{base_slug}-{uuid.uuid4().hex[:8]}"
+            candidate_slug = base_slug
+            counter = 2
+
+            while School.objects.filter(slug=candidate_slug).exists():
+                candidate_slug = f"{base_slug}-{counter}"
+                counter += 1
+
+            self.slug = candidate_slug
 
         super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
 
+
+class SchoolSlugAlias(models.Model):
+    """
+    Stores previous school slugs so old public URLs
+    continue resolving to the correct school.
+    """
+
+    school = models.ForeignKey(
+        School,
+        on_delete=models.CASCADE,
+        related_name="slug_aliases",
+    )
+
+    slug = models.SlugField(
+        max_length=280,
+        unique=True,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "School Slug Alias"
+        verbose_name_plural = "School Slug Aliases"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.slug} → {self.school.name}"
 
 class SchoolMembership(models.Model):
 
@@ -229,6 +263,18 @@ class SchoolInvitation(models.Model):
     role = models.CharField(
         max_length=20,
         choices=SchoolMembership.Role.choices,
+    )
+
+    guardian = models.ForeignKey(
+        "students.Guardian",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="school_invitations",
+        help_text=(
+            "The guardian profile associated with a parent invitation. "
+            "Only required for parent invitations."
+        ),
     )
 
     token_hash = models.CharField(
@@ -465,4 +511,33 @@ class SchoolMembershipApplication(models.Model):
             f"{self.applicant.email} - "
             f"{self.school.name} "
             f"({self.get_requested_role_display()})"
+        )
+
+
+class SchoolMembershipApplicationStudent(models.Model):
+    application = models.ForeignKey(
+        SchoolMembershipApplication,
+        on_delete=models.CASCADE,
+        related_name="requested_students",
+    )
+    student = models.ForeignKey(
+        "students.Student",
+        on_delete=models.PROTECT,
+        related_name="parent_application_links",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["application", "student"],
+                name="unique_student_per_membership_application",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.student} - "
+            f"{self.application.applicant}"
         )

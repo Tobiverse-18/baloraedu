@@ -641,3 +641,165 @@
     font-size: 25px;
   }
 }
+
+
+/* Parent admission number section */
+.public-school-parent-admission-section {
+  margin: 8px 0 5px;
+  padding: 16px;
+  border: 1px solid #dce8ff;
+  border-radius: 10px;
+  background: #f8faff;
+}
+
+.public-school-parent-admission-heading {
+  margin-bottom: 15px;
+}
+
+.public-school-parent-admission-heading h3 {
+  margin: 0 0 6px;
+  color: #172033;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.public-school-parent-admission-heading p {
+  margin: 0;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.public-school-admission-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.public-school-admission-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.public-school-admission-input-wrapper {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.public-school-admission-input-wrapper label {
+  color: #344054;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.public-school-admission-input-wrapper input {
+  width: 100%;
+  min-height: 43px;
+  padding: 0 11px;
+  border: 1px solid #d0d5dd;
+  border-radius: 7px;
+  outline: none;
+  background: #ffffff;
+  color: #172033;
+  font-family: inherit;
+  font-size: 13px;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.public-school-admission-input-wrapper input::placeholder {
+  color: #98a2b3;
+}
+
+.public-school-admission-input-wrapper input:focus {
+  border-color: #155eef;
+  box-shadow: 0 0 0 3px rgba(21, 94, 239, 0.1);
+}
+
+.public-school-admission-input-wrapper input:disabled {
+  background: #f2f4f7;
+  cursor: not-allowed;
+}
+
+.public-school-remove-admission {
+  width: 40px;
+  height: 43px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #fecaca;
+  border-radius: 7px;
+  background: #fff7f7;
+  color: #b42318;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.public-school-remove-admission:hover {
+  border-color: #fda29b;
+  background: #fee4e2;
+}
+
+.public-school-remove-admission:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.public-school-add-admission {
+  min-height: 38px;
+  margin-top: 13px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px dashed #9bbcff;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #155eef;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.public-school-add-admission:hover {
+  border-color: #155eef;
+  background: #edf4ff;
+}
+
+.public-school-add-admission:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.public-school-admission-note {
+  margin: 12px 0 0;
+  color: #667085;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+@media (max-width: 420px) {
+  .public-school-parent-admission-section {
+    padding: 13px;
+  }
+
+  .public-school-admission-field {
+    gap: 6px;
+  }
+
+  .public-school-remove-admission {
+    width: 36px;
+  }
+}

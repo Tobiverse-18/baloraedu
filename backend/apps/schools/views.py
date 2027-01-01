@@ -2,6 +2,7 @@
 import hashlib
 import secrets
 from datetime import timedelta
+from apps.accounts.serializers import UserRegistrationSerializer
 
 from django.conf import settings
 from django.core.mail import send_mail
@@ -18,6 +19,7 @@ from .membership_context import get_accessible_school_memberships
 
 from .models import (
     School,
+    SchoolSlugAlias,
     SchoolMembership,
     SchoolMemberPermission,
     SchoolInvitation,
@@ -142,6 +144,11 @@ class SchoolWorkspaceView(APIView):
         return Response({
             "id": str(school.id),
             "name": school.name,
+            "logo": (
+                request.build_absolute_uri(school.logo.url)
+                if school.logo
+                else None
+            ),
             "slug": school.slug,
             "email": school.email,
             "phone_number": school.phone_number,
@@ -151,6 +158,49 @@ class SchoolWorkspaceView(APIView):
             "timezone": school.timezone,
         })
 
+
+class SchoolBrandingView(APIView):
+    """
+    Returns minimal school branding information
+    to authenticated active school members.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsActiveSchoolMember,
+    ]
+
+    def get(self, request, school_id):
+        membership = getattr(
+            request,
+            "school_membership",
+            None,
+        )
+
+        if (
+            membership is None
+            or str(membership.school_id) != str(school_id)
+        ):
+            raise PermissionDenied(
+                "Active school membership required."
+            )
+
+        school = get_object_or_404(
+            School,
+            id=school_id,
+            status=School.Status.ACTIVE,
+        )
+
+        return Response({
+            "id": str(school.id),
+            "name": school.name,
+            "logo": (
+                request.build_absolute_uri(school.logo.url)
+                if school.logo
+                else None
+            ),
+            "slug": school.slug,
+        })
 
 class MySchoolPermissionsView(APIView):
     """
@@ -500,6 +550,11 @@ class SchoolInvitationListCreateView(APIView):
                 "id": str(invitation.id),
                 "email": invitation.email,
                 "role": invitation.role,
+                "guardian_id": (
+                    str(invitation.guardian_id)
+                    if invitation.guardian_id
+                    else None
+                ),
                 "status": invitation.status,
                 "invited_by": (
                     invitation.invited_by.email
@@ -545,6 +600,7 @@ class SchoolInvitationListCreateView(APIView):
                 school_id=school_id,
                 email=serializer.validated_data["email"],
                 role=serializer.validated_data["role"],
+                guardian=serializer.validated_data.get("guardian"),
                 invited_by=request.user,
                 token_hash=token_hash,
                 expires_at=now + timedelta(days=7),
@@ -706,6 +762,7 @@ class AcceptSchoolInvitationView(APIView):
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
+            # Check that the account and school are active.
             if (
                 not request.user.is_active
                 or invitation.school.status != School.Status.ACTIVE
@@ -719,6 +776,85 @@ class AcceptSchoolInvitationView(APIView):
                     },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+
+            # Parent invitations must reference a valid
+            # guardian record belonging to this school.
+            guardian = None
+
+            if invitation.role == SchoolMembership.Role.PARENT:
+                from apps.students.models import Guardian
+
+                if invitation.guardian_id is None:
+                    return Response(
+                        {
+                            "detail": (
+                                "This parent invitation has no "
+                                "associated guardian record."
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                try:
+                    guardian = (
+                        Guardian.objects
+                        .select_for_update()
+                        .select_related("user")
+                        .get(
+                            id=invitation.guardian_id,
+                            school=invitation.school,
+                        )
+                    )
+                except Guardian.DoesNotExist:
+                    return Response(
+                        {
+                            "detail": (
+                                "The associated guardian record "
+                                "could not be found."
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                if not guardian.is_active:
+                    return Response(
+                        {
+                            "detail": (
+                                "This guardian profile is inactive. "
+                                "Contact the school administrator."
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                if (
+                    not guardian.email
+                    or guardian.email.strip().lower()
+                    != invitation.email.strip().lower()
+                ):
+                    return Response(
+                        {
+                            "detail": (
+                                "The guardian email no longer matches "
+                                "the invitation email."
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                if (
+                    guardian.user_id is not None
+                    and guardian.user_id != request.user.id
+                ):
+                    return Response(
+                        {
+                            "detail": (
+                                "This guardian profile is already "
+                                "connected to another account."
+                            )
+                        },
+                        status=status.HTTP_409_CONFLICT,
+                    )
 
             # Student invitations require a complete name.
             if invitation.role == SchoolMembership.Role.STUDENT:
@@ -823,6 +959,14 @@ class AcceptSchoolInvitationView(APIView):
                             "updated_at",
                         ]
                     )
+
+            # Connect the guardian profile to the
+            # authenticated parent account.
+            if guardian is not None and guardian.user_id is None:
+                guardian.user = request.user
+                guardian.save(
+                    update_fields=["user"]
+                )
 
             # Create the employee profile after the membership
             # becomes active, because StaffProfile validates membership.
@@ -968,6 +1112,81 @@ class SchoolMembershipApplicationCreateView(APIView):
             status=status.HTTP_201_CREATED,
         )
 
+class ParentRegistrationView(APIView):
+    """
+    Creates a BaloraEdu account and submits a parent
+    membership application in one database transaction.
+
+    If application validation fails, account creation
+    is rolled back.
+    """
+
+    permission_classes = [AllowAny]
+
+    def post(self, request, school_id):
+        school = get_object_or_404(
+            School,
+            id=school_id,
+            status=School.Status.ACTIVE,
+        )
+
+        # Validate account details before creating anything.
+        registration_serializer = UserRegistrationSerializer(
+            data=request.data,
+        )
+        registration_serializer.is_valid(raise_exception=True)
+
+        application_data = {
+            "requested_role": SchoolMembership.Role.PARENT,
+        }
+
+        if "student_admission_numbers" in request.data:
+            application_data["student_admission_numbers"] = (
+                request.data["student_admission_numbers"]
+            )
+
+        # Account and application must succeed or fail together.
+        with transaction.atomic():
+            applicant = registration_serializer.save()
+
+            application_serializer = (
+                SchoolMembershipApplicationCreateSerializer(
+                    data=application_data,
+                    context={
+                        "request": request,
+                        "school": school,
+                        "applicant": applicant,
+                    },
+                )
+            )
+
+            application_serializer.is_valid(
+                raise_exception=True,
+            )
+
+            application = application_serializer.save(
+                school=school,
+                applicant=applicant,
+            )
+
+        return Response(
+            {
+                "message": (
+                    "Your parent application has been submitted."
+                ),
+                "account": {
+                    "id": str(applicant.id),
+                    "email": applicant.email,
+                },
+                "application": {
+                    "id": str(application.id),
+                    "requested_role": application.requested_role,
+                    "status": application.status,
+                    "created_at": application.created_at,
+                },
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 class SchoolMembershipApplicationManagementView(APIView):
     """
@@ -981,6 +1200,16 @@ class SchoolMembershipApplicationManagementView(APIView):
         SchoolMembership.Role.SCHOOL_OWNER,
         SchoolMembership.Role.SCHOOL_ADMIN,
         SchoolMembership.Role.IT_ADMINISTRATOR,
+
+        SchoolMembership.Role.PRINCIPAL,
+        SchoolMembership.Role.HEADMASTER,
+        SchoolMembership.Role.HEADMISTRESS,
+        SchoolMembership.Role.HEAD_OF_SCHOOL,
+        SchoolMembership.Role.VICE_PRINCIPAL,
+
+        SchoolMembership.Role.ACCOUNTANT,
+        SchoolMembership.Role.TEACHER,
+        SchoolMembership.Role.STAFF,
     )
 
     def get(self, request, school_id):
@@ -988,11 +1217,23 @@ class SchoolMembershipApplicationManagementView(APIView):
             SchoolMembershipApplication.objects
             .filter(school_id=school_id)
             .select_related("applicant", "reviewed_by")
+            .prefetch_related("requested_students__student")
             .order_by("-created_at")
         )
 
-        return Response([
-            {
+        results = []
+
+        for application in applications:
+            requested_students = [
+                {
+                    "id": str(link.student_id),
+                    "full_name": link.student.full_name,
+                    "admission_number": link.student.admission_number,
+                }
+                for link in application.requested_students.all()
+            ]
+
+            results.append({
                 "id": str(application.id),
                 "applicant": {
                     "id": str(application.applicant_id),
@@ -1001,6 +1242,7 @@ class SchoolMembershipApplicationManagementView(APIView):
                     "last_name": application.applicant.last_name,
                 },
                 "requested_role": application.requested_role,
+                "students": requested_students,
                 "status": application.status,
                 "review_note": application.review_note,
                 "reviewed_by": (
@@ -1009,9 +1251,9 @@ class SchoolMembershipApplicationManagementView(APIView):
                 ),
                 "reviewed_at": application.reviewed_at,
                 "created_at": application.created_at,
-            }
-            for application in applications
-        ])
+            })
+
+        return Response(results)
 
     def post(self, request, school_id):
         decision = request.data.get("decision")
@@ -1042,6 +1284,11 @@ class SchoolMembershipApplicationManagementView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        membership = None
+        staff_profile = None
+        student_profile = None
+        guardian = None
+
         with transaction.atomic():
             application = get_object_or_404(
                 SchoolMembershipApplication.objects
@@ -1062,10 +1309,6 @@ class SchoolMembershipApplicationManagementView(APIView):
                     {"detail": "This school cannot process applications."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-
-            membership = None
-            staff_profile = None
-            student_profile = None
 
             if decision == "approve":
                 if not application.applicant.is_active:
@@ -1112,51 +1355,40 @@ class SchoolMembershipApplicationManagementView(APIView):
                         status=status.HTTP_409_CONFLICT,
                     )
 
-                # Employee roles require a StaffProfile.
-                employee_roles = (
-                    SchoolMembership.Role.TEACHER,
-                    SchoolMembership.Role.PRINCIPAL,
-                    SchoolMembership.Role.ACCOUNTANT,
-                    SchoolMembership.Role.STAFF,
-                )
-
-                if application.requested_role in employee_roles:
-                    # Import locally to avoid unnecessary model import
-                    # dependencies between the schools and staff apps.
-                    from apps.staff.models import StaffProfile
-
-                    staff_profile = StaffProfile.objects.filter(
-                        school=application.school,
-                        user=application.applicant,
-                    ).first()
-
-                    # Validate names before creating the membership.
-                    if staff_profile is None:
-                        if (
-                            not application.applicant.first_name.strip()
-                            or not application.applicant.last_name.strip()
-                        ):
-                            return Response(
-                                {
-                                    "detail": (
-                                        "The applicant must have a first "
-                                        "name and last name on their "
-                                        "BaloraEdu account before "
-                                        "approval."
-                                    )
-                                },
-                                status=status.HTTP_400_BAD_REQUEST,
-                            )
-
-                elif (
+                # -------------------------------------------------
+                # Parent application approval
+                # -------------------------------------------------
+                if (
                     application.requested_role
-                    == SchoolMembership.Role.STUDENT
+                    == SchoolMembership.Role.PARENT
                 ):
+                    from apps.students.models import (
+                        Guardian,
+                        Student,
+                        StudentGuardian,
+                    )
 
-                    if (
-                        not application.applicant.first_name.strip()
-                        or not application.applicant.last_name.strip()
-                    ):
+                    first_name = (
+                        application.applicant.first_name or ""
+                    ).strip()
+
+                    last_name = (
+                        application.applicant.last_name or ""
+                    ).strip()
+
+                    email = (
+                        application.applicant.email or ""
+                    ).strip().lower()
+
+                    phone_number = (
+                        getattr(
+                            application.applicant,
+                            "phone_number",
+                            "",
+                        ) or ""
+                    ).strip()
+
+                    if not first_name or not last_name:
                         return Response(
                             {
                                 "detail": (
@@ -1168,82 +1400,265 @@ class SchoolMembershipApplicationManagementView(APIView):
                             status=status.HTTP_400_BAD_REQUEST,
                         )
 
-                # Create the active school membership first.
-                membership = SchoolMembership.objects.create(
-                    school=application.school,
-                    user=application.applicant,
-                    role=application.requested_role,
-                    status=SchoolMembership.Status.ACTIVE,
-                    invited_by=None,
-                    joined_at=timezone.now(),
-                )
+                    if not phone_number:
+                        return Response(
+                            {
+                                "detail": (
+                                    "The applicant must have a phone "
+                                    "number on their BaloraEdu account "
+                                    "before approval."
+                                )
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
 
-                # Automatically create the employee profile if needed.
-                if (
-                    application.requested_role in employee_roles
-                    and staff_profile is None
-                ):
-                    teaching_roles = (
+                    # Retrieve the actual students submitted
+                    # with this application and lock their records.
+                    requested_student_ids = list(
+                        application.requested_students.values_list(
+                            "student_id",
+                            flat=True,
+                        )
+                    )
+
+                    if not requested_student_ids:
+                        return Response(
+                            {
+                                "detail": (
+                                    "This parent application has no "
+                                    "associated students. The applicant "
+                                    "must submit their application again."
+                                )
+                            },
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+
+                    active_students = list(
+                        Student.objects
+                        .select_for_update()
+                        .filter(
+                            id__in=requested_student_ids,
+                            school=application.school,
+                            status=Student.Status.ACTIVE,
+                        )
+                    )
+
+                    if len(active_students) != len(requested_student_ids):
+                        return Response(
+                            {
+                                "detail": (
+                                    "One or more students in this "
+                                    "application are no longer active "
+                                    "in this school. Review the "
+                                    "application before proceeding."
+                                )
+                            },
+                            status=status.HTTP_409_CONFLICT,
+                        )
+
+                    # Reuse an existing guardian profile only when
+                    # it is already connected to this applicant.
+                    guardian = (
+                        Guardian.objects
+                        .select_for_update()
+                        .filter(
+                            school=application.school,
+                            user=application.applicant,
+                        )
+                        .first()
+                    )
+
+                    if guardian is not None:
+                        if not guardian.is_active:
+                            return Response(
+                                {
+                                    "detail": (
+                                        "This applicant already has an "
+                                        "inactive guardian profile in "
+                                        "this school."
+                                    )
+                                },
+                                status=status.HTTP_409_CONFLICT,
+                            )
+
+                    else:
+                        # Do not attach an existing unlinked guardian
+                        # merely because the email or phone matches.
+                        guardian = Guardian.objects.create(
+                            school=application.school,
+                            first_name=first_name,
+                            last_name=last_name,
+                            email=email,
+                            phone_number=phone_number,
+                            user=application.applicant,
+                            is_active=True,
+                        )
+
+                    # Link the approved parent to every student
+                    # included in the application.
+                    for student in active_students:
+                        StudentGuardian.objects.get_or_create(
+                            student=student,
+                            guardian=guardian,
+                            defaults={
+                                "relationship": (
+                                    StudentGuardian.Relationship.GUARDIAN
+                                ),
+                                "is_primary": False,
+                                "is_emergency_contact": False,
+                                "can_pickup_student": True,
+                                "receives_notifications": True,
+                            },
+                        )
+
+                    # Create the active parent membership.
+                    membership = SchoolMembership.objects.create(
+                        school=application.school,
+                        user=application.applicant,
+                        role=SchoolMembership.Role.PARENT,
+                        status=SchoolMembership.Status.ACTIVE,
+                        invited_by=None,
+                        joined_at=timezone.now(),
+                    )
+
+                # -------------------------------------------------
+                # Existing employee and student approval process
+                # -------------------------------------------------
+                else:
+                    employee_roles = (
                         SchoolMembership.Role.TEACHER,
                         SchoolMembership.Role.PRINCIPAL,
+                        SchoolMembership.Role.HEADMASTER,
+                        SchoolMembership.Role.HEADMISTRESS,
+                        SchoolMembership.Role.HEAD_OF_SCHOOL,
+                        SchoolMembership.Role.VICE_PRINCIPAL,
+                        SchoolMembership.Role.IT_ADMINISTRATOR,
+                        SchoolMembership.Role.ACCOUNTANT,
+                        SchoolMembership.Role.STAFF,
                     )
 
-                    staff_type = (
-                        StaffProfile.StaffType.TEACHING
-                        if application.requested_role in teaching_roles
-                        else StaffProfile.StaffType.NON_TEACHING
+                    if application.requested_role in employee_roles:
+                        from apps.staff.models import StaffProfile
+
+                        staff_profile = StaffProfile.objects.filter(
+                            school=application.school,
+                            user=application.applicant,
+                        ).first()
+
+                        if staff_profile is None:
+                            if (
+                                not application.applicant.first_name.strip()
+                                or not application.applicant.last_name.strip()
+                            ):
+                                return Response(
+                                    {
+                                        "detail": (
+                                            "The applicant must have a "
+                                            "first name and last name on "
+                                            "their BaloraEdu account "
+                                            "before approval."
+                                        )
+                                    },
+                                    status=status.HTTP_400_BAD_REQUEST,
+                                )
+
+                    elif (
+                        application.requested_role
+                        == SchoolMembership.Role.STUDENT
+                    ):
+                        if (
+                            not application.applicant.first_name.strip()
+                            or not application.applicant.last_name.strip()
+                        ):
+                            return Response(
+                                {
+                                    "detail": (
+                                        "The applicant must have a first name "
+                                        "and last name on their BaloraEdu "
+                                        "account before approval."
+                                    )
+                                },
+                                status=status.HTTP_400_BAD_REQUEST,
+                            )
+
+                    # Create the active school membership first.
+                    membership = SchoolMembership.objects.create(
+                        school=application.school,
+                        user=application.applicant,
+                        role=application.requested_role,
+                        status=SchoolMembership.Status.ACTIVE,
+                        invited_by=None,
+                        joined_at=timezone.now(),
                     )
 
-                    # Generate a unique staff number within this school.
-                    while True:
-                        staff_number = (
-                            f"STF-{secrets.token_hex(5).upper()}"
+                    # Automatically create the employee profile if needed.
+                    if (
+                        application.requested_role in employee_roles
+                        and staff_profile is None
+                    ):
+                        teaching_roles = (
+                            SchoolMembership.Role.TEACHER,
+                            SchoolMembership.Role.PRINCIPAL,
+                            SchoolMembership.Role.HEADMASTER,
+                            SchoolMembership.Role.HEADMISTRESS,
+                            SchoolMembership.Role.HEAD_OF_SCHOOL,
+                            SchoolMembership.Role.VICE_PRINCIPAL,
                         )
 
-                        if not StaffProfile.objects.filter(
-                            school=application.school,
-                            staff_number__iexact=staff_number,
-                        ).exists():
-                            break
-
-                    staff_profile = StaffProfile.objects.create(
-                        school=application.school,
-                        staff_number=staff_number,
-                        first_name=application.applicant.first_name.strip(),
-                        last_name=application.applicant.last_name.strip(),
-                        email=application.applicant.email.strip(),
-                        staff_type=staff_type,
-                        job_title="",
-                        user=application.applicant,
-                    )
-
-                # Automatically create a student profile when approved.
-                if (
-                    application.requested_role
-                    == SchoolMembership.Role.STUDENT
-                ):
-                    from apps.students.models import Student
-
-                    # Generate a unique provisional admission number.
-                    while True:
-                        admission_number = (
-                            f"STU-{secrets.token_hex(5).upper()}"
+                        staff_type = (
+                            StaffProfile.StaffType.TEACHING
+                            if application.requested_role in teaching_roles
+                            else StaffProfile.StaffType.NON_TEACHING
                         )
 
-                        if not Student.objects.filter(
-                            school=application.school,
-                            admission_number__iexact=admission_number,
-                        ).exists():
-                            break
+                        while True:
+                            staff_number = (
+                                f"STF-{secrets.token_hex(5).upper()}"
+                            )
 
-                    student_profile = Student.objects.create(
-                        school=application.school,
-                        admission_number=admission_number,
-                        first_name=application.applicant.first_name.strip(),
-                        last_name=application.applicant.last_name.strip(),
-                        email=application.applicant.email.strip(),
-                        user=application.applicant,
-                    )
+                            if not StaffProfile.objects.filter(
+                                school=application.school,
+                                staff_number__iexact=staff_number,
+                            ).exists():
+                                break
+
+                        staff_profile = StaffProfile.objects.create(
+                            school=application.school,
+                            staff_number=staff_number,
+                            first_name=application.applicant.first_name.strip(),
+                            last_name=application.applicant.last_name.strip(),
+                            email=application.applicant.email.strip(),
+                            staff_type=staff_type,
+                            job_title="",
+                            user=application.applicant,
+                        )
+
+                    # Automatically create a student profile when approved.
+                    if (
+                        application.requested_role
+                        == SchoolMembership.Role.STUDENT
+                    ):
+                        from apps.students.models import Student
+
+                        while True:
+                            admission_number = (
+                                f"STU-{secrets.token_hex(5).upper()}"
+                            )
+
+                            if not Student.objects.filter(
+                                school=application.school,
+                                admission_number__iexact=admission_number,
+                            ).exists():
+                                break
+
+                        student_profile = Student.objects.create(
+                            school=application.school,
+                            admission_number=admission_number,
+                            first_name=application.applicant.first_name.strip(),
+                            last_name=application.applicant.last_name.strip(),
+                            email=application.applicant.email.strip(),
+                            user=application.applicant,
+                        )
 
                 application.status = (
                     SchoolMembershipApplication.Status.APPROVED
@@ -1288,7 +1703,14 @@ class SchoolMembershipApplicationManagementView(APIView):
                     }
                     if membership else None
                 ),
-
+                "guardian": (
+                    {
+                        "id": str(guardian.id),
+                        "first_name": guardian.first_name,
+                        "last_name": guardian.last_name,
+                    }
+                    if guardian else None
+                ),
                 "staff_profile": (
                     {
                         "id": str(staff_profile.id),
@@ -1297,7 +1719,6 @@ class SchoolMembershipApplicationManagementView(APIView):
                     }
                     if staff_profile else None
                 ),
-
                 "student_profile": (
                     {
                         "id": str(student_profile.id),
@@ -1308,6 +1729,7 @@ class SchoolMembershipApplicationManagementView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
 
 
 class MySchoolMembershipApplicationListView(APIView):
@@ -1332,18 +1754,33 @@ class MySchoolMembershipApplicationListView(APIView):
 class PublicSchoolDetailView(APIView):
     """
     Public endpoint for retrieving an active school's
-    basic information using its slug.
+    basic information using its current or previous slug.
     """
 
     permission_classes = [AllowAny]
 
     def get(self, request, slug):
-        school = get_object_or_404(
-            School.objects.filter(
-                status=School.Status.ACTIVE,
-            ),
+        school = School.objects.filter(
+            status=School.Status.ACTIVE,
             slug=slug,
-        )
+        ).first()
+
+        if school is None:
+            alias = SchoolSlugAlias.objects.select_related(
+                "school"
+            ).filter(
+                slug=slug,
+                school__status=School.Status.ACTIVE,
+            ).first()
+
+            if alias is not None:
+                school = alias.school
+
+        if school is None:
+            return Response(
+                {"detail": "School not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
 
         serializer = PublicSchoolSerializer(
             school,

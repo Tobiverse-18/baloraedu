@@ -26,7 +26,6 @@ const ROLE_OPTIONS = [
   { value: 'accountant', label: 'Accountant' },
   { value: 'teacher', label: 'Teacher' },
   { value: 'staff', label: 'Staff' },
-  { value: 'parent', label: 'Parent' },
   { value: 'student', label: 'Student' },
 ];
 

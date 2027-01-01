@@ -10,6 +10,8 @@ from apps.students.views import (
     StudentRemovalView,
     FormerStudentListView,
     StudentRestoreView,
+    StudentSchoolBrandingView,
+    StudentSelfProfileView,
 )
 
 urlpatterns = [
@@ -52,5 +54,15 @@ urlpatterns = [
         "<uuid:student_id>/restore/",
         StudentRestoreView.as_view(),
         name="student-restore",
+    ),
+    path(
+        "branding/",
+        StudentSchoolBrandingView.as_view(),
+        name="student-school-branding",
+    ),
+    path(
+        "me/profile/",
+        StudentSelfProfileView.as_view(),
+        name="student-self-profile",
     ),
 ]

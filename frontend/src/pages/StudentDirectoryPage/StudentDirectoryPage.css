@@ -897,3 +897,22 @@
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+.student-parent-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 120px;
+}
+
+.student-parent-cell span {
+  color: #3B3033;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.student-parent-cell .student-no-parent {
+  color: #999;
+  font-weight: 400;
+  font-style: italic;
+}

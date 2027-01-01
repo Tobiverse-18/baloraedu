@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Link,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -16,7 +17,9 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '../../hooks/useAuth';
-import schoolService from '../../services/schoolService';
+import schoolService, {
+  redirectToCanonicalSchoolSlug,
+} from '../../services/schoolService';
 import invitationStorage from '../../services/invitationStorage';
 
 import './SchoolInvitationPage.css';
@@ -24,6 +27,7 @@ import './SchoolInvitationPage.css';
 function SchoolInvitationPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
 
   const { isAuthenticated, loading: authLoading } = useAuth();
@@ -47,45 +51,62 @@ function SchoolInvitationPage() {
     }
   }, [searchParams]);
 
-  // Load the school's public information.
-  useEffect(() => {
-    let mounted = true;
+    // Load the school's public information.
+    useEffect(() => {
+      let mounted = true;
 
-    const loadSchool = async () => {
-      try {
-        setPageLoading(true);
+      const loadSchool = async () => {
+        try {
+          setPageLoading(true);
 
-        const data = await schoolService.getPublicSchool(slug);
+          const data = await schoolService.getPublicSchool(slug);
 
-        if (mounted) {
-          setSchool(data);
+          if (mounted) {
+            if (
+              redirectToCanonicalSchoolSlug(
+                data,
+                slug,
+                location,
+                navigate
+              )
+            ) {
+              return;
+            }
+
+            setSchool(data);
+          }
+        } catch (err) {
+          if (mounted) {
+            setError(
+              err.response?.status === 404
+                ? 'This school could not be found or is no longer available.'
+                : 'Unable to load the school information. Please try again.'
+            );
+          }
+        } finally {
+          if (mounted) {
+            setPageLoading(false);
+          }
         }
-      } catch (err) {
-        if (mounted) {
-          setError(
-            err.response?.status === 404
-              ? 'This school could not be found or is no longer available.'
-              : 'Unable to load the school information. Please try again.'
-          );
-        }
-      } finally {
-        if (mounted) {
-          setPageLoading(false);
-        }
+      };
+
+      if (slug) {
+        loadSchool();
+      } else {
+        setError('Invalid school invitation link.');
+        setPageLoading(false);
       }
-    };
 
-    if (slug) {
-      loadSchool();
-    } else {
-      setError('Invalid school invitation link.');
-      setPageLoading(false);
-    }
-
-    return () => {
-      mounted = false;
-    };
-  }, [slug]);
+      return () => {
+        mounted = false;
+      };
+    }, [
+      slug,
+      location.pathname,
+      location.search,
+      location.hash,
+      navigate,
+    ]);
 
   // Ensure the invitation token exists before authentication.
   const handleAuthentication = (destination) => {

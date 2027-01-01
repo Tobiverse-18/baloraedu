@@ -1,0 +1,262 @@
+
+.parent-profile-page {
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 30px;
+  color: #3B3033;
+}
+
+.parent-profile-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 28px;
+}
+
+.parent-profile-eyebrow {
+  display: block;
+  margin-bottom: 9px;
+  color: #BD9363;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+.parent-profile-heading h1 {
+  margin: 0;
+  color: #542033;
+  font-size: 29px;
+  font-weight: 750;
+}
+
+.parent-profile-heading p {
+  margin: 8px 0 0;
+  color: #817477;
+  font-size: 14px;
+}
+
+.parent-profile-heading-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  border-radius: 17px;
+  background: #F0E4D5;
+  color: #702D43;
+}
+
+.parent-profile-card {
+  padding: 28px;
+  border: 1px solid rgba(112, 45, 67, 0.09);
+  border-radius: 16px;
+  background: #F0E4D5;
+}
+
+.parent-profile-section-heading {
+  margin-bottom: 25px;
+}
+
+.parent-profile-section-heading h2 {
+  margin: 0;
+  color: #542033;
+  font-size: 18px;
+  font-weight: 750;
+}
+
+.parent-profile-section-heading p {
+  margin: 7px 0 0;
+  color: #817477;
+  font-size: 13px;
+}
+
+.parent-profile-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+
+.parent-profile-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.parent-profile-field.full-width {
+  grid-column: 1 / -1;
+}
+
+.parent-profile-field label {
+  margin-bottom: 9px;
+  color: #542033;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.parent-profile-field input,
+.parent-profile-field textarea {
+  width: 100%;
+  min-height: 47px;
+  padding: 12px 14px;
+  border: 1px solid #DCCABB;
+  border-radius: 9px;
+  outline: none;
+  background: #F5EEE3;
+  color: #3B3033;
+  font-family: inherit;
+  font-size: 14px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.parent-profile-field textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+
+.parent-profile-field input:focus,
+.parent-profile-field textarea:focus {
+  border-color: #702D43;
+  box-shadow: 0 0 0 3px rgba(112, 45, 67, 0.09);
+}
+
+.parent-profile-field input:disabled {
+  cursor: not-allowed;
+  border-color: #E0D5CA;
+  background: #E9DED1;
+  color: #817477;
+  opacity: 1;
+}
+
+.parent-profile-field small {
+  margin-top: 8px;
+  color: #817477;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.parent-profile-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+
+.parent-profile-save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 0 22px;
+  border: none;
+  border-radius: 9px;
+  background: #702D43;
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.parent-profile-save:hover:not(:disabled) {
+  background: #542033;
+  transform: translateY(-1px);
+}
+
+.parent-profile-save:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.parent-profile-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 13px 15px;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.parent-profile-alert svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.parent-profile-alert.error {
+  border: 1px solid #E6B8B8;
+  background: #FCEAEA;
+  color: #9B3030;
+}
+
+.parent-profile-alert.success {
+  border: 1px solid #BBD2BE;
+  background: #EAF3EB;
+  color: #426B49;
+}
+
+.parent-profile-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+  min-height: 350px;
+  color: #817477;
+  font-size: 14px;
+}
+
+.parent-profile-spinner {
+  animation: parent-profile-spin 1s linear infinite;
+}
+
+@keyframes parent-profile-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 700px) {
+  .parent-profile-page {
+    padding: 20px 15px;
+  }
+
+  .parent-profile-heading {
+    margin-bottom: 22px;
+  }
+
+  .parent-profile-heading h1 {
+    font-size: 24px;
+  }
+
+  .parent-profile-heading-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+
+  .parent-profile-card {
+    padding: 20px 16px;
+  }
+
+  .parent-profile-fields {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .parent-profile-field.full-width {
+    grid-column: auto;
+  }
+
+  .parent-profile-actions {
+    justify-content: stretch;
+  }
+
+  .parent-profile-save {
+    width: 100%;
+  }
+}

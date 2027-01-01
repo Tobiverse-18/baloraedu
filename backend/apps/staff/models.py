@@ -327,6 +327,8 @@ class StaffProfile(models.Model):
                     "The linked account must have an active "
                     "membership in this school."
                 )
+
+        if errors:
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):

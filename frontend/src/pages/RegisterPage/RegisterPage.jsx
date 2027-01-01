@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import {
   Link,
@@ -12,6 +11,8 @@ import {
   EyeOff,
   LoaderCircle,
   Mail,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 
 import AuthLayout from '../../layouts/AuthLayout/AuthLayout';
@@ -20,7 +21,9 @@ import { useAuth } from '../../hooks/useAuth';
 import authService from '../../services/authService';
 import applicationService from '../../services/applicationService';
 import invitationStorage from '../../services/invitationStorage';
-import schoolService from '../../services/schoolService';
+import schoolService, {
+  redirectToCanonicalSchoolSlug,
+} from '../../services/schoolService';
 
 import './RegisterPage.css';
 
@@ -66,12 +69,19 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
     password_confirmation: '',
   });
 
+  const [studentAdmissionNumbers, setStudentAdmissionNumbers] = useState([
+    '',
+  ]);
+
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState('');
+
+  const isParentApplication =
+    schoolMode && selectedRole === 'parent';
 
   // Load school information for public registration and invitation registration.
   useEffect(() => {
@@ -87,6 +97,17 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
         const data = await schoolService.getPublicSchool(slug);
 
         if (mounted) {
+          if (
+            redirectToCanonicalSchoolSlug(
+              data,
+              slug,
+              location,
+              navigate
+            )
+          ) {
+            return;
+          }
+
           setSchool(data);
 
           // Public applications require applications to be enabled.
@@ -115,7 +136,15 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
     return () => {
       mounted = false;
     };
-  }, [schoolMode, invitationMode, slug]);
+  }, [
+    schoolMode,
+    invitationMode,
+    slug,
+    location.pathname,
+    location.search,
+    location.hash,
+    navigate,
+  ]);
 
   // Handle visitors who are already authenticated.
   useEffect(() => {
@@ -174,6 +203,39 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
     }));
   };
 
+  const handleAdmissionNumberChange = (index, value) => {
+    setStudentAdmissionNumbers((previous) =>
+      previous.map((number, currentIndex) =>
+        currentIndex === index ? value : number
+      )
+    );
+
+    setErrors((previous) => ({
+      ...previous,
+      student_admission_numbers: '',
+      general: '',
+    }));
+  };
+
+  const addAdmissionNumberField = () => {
+    setStudentAdmissionNumbers((previous) => {
+      if (previous.length >= 50) return previous;
+
+      return [...previous, ''];
+    });
+  };
+
+  const removeAdmissionNumberField = (index) => {
+    setStudentAdmissionNumbers((previous) =>
+      previous.filter((_, currentIndex) => currentIndex !== index)
+    );
+
+    setErrors((previous) => ({
+      ...previous,
+      student_admission_numbers: '',
+    }));
+  };
+
   const validateForm = () => {
     const newErrors = {};
 
@@ -227,6 +289,30 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
       }
     }
 
+    // Parent applications must include at least one valid admission number.
+    if (isParentApplication) {
+      const admissionNumbers = studentAdmissionNumbers
+        .map((number) => number.trim())
+        .filter(Boolean);
+
+      if (admissionNumbers.length === 0) {
+        newErrors.student_admission_numbers =
+          'Enter at least one student admission number.';
+      } else {
+        const normalizedNumbers = admissionNumbers.map((number) =>
+          number.toLowerCase()
+        );
+
+        const hasDuplicates =
+          new Set(normalizedNumbers).size !== normalizedNumbers.length;
+
+        if (hasDuplicates) {
+          newErrors.student_admission_numbers =
+            'You have entered the same admission number more than once.';
+        }
+      }
+    }
+
     if (invitationMode && !invitationStorage.getToken()) {
       newErrors.general =
         'Your invitation link is missing or invalid. Please reopen the invitation link from your email.';
@@ -259,7 +345,19 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
       setErrors({});
       setRecoveryMode('');
 
-      await authService.register(registrationData);
+      // Parent registration creates the account and application
+      // together through the atomic backend endpoint.
+      if (isParentApplication) {
+        await schoolService.registerParent(school.id, {
+          ...registrationData,
+          student_admission_numbers: studentAdmissionNumbers
+            .map((number) => number.trim())
+            .filter(Boolean),
+        });
+      } else {
+        await authService.register(registrationData);
+      }
+
       accountCreated = true;
 
       // Public school application registration.
@@ -271,9 +369,13 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
 
         signedIn = true;
 
-        await applicationService.apply(school.id, {
-          requested_role: selectedRole,
-        });
+        // Other application roles retain their existing flow.
+        // Parent applications were already submitted atomically.
+        if (!isParentApplication) {
+          await applicationService.apply(school.id, {
+            requested_role: selectedRole,
+          });
+        }
 
         navigate('/my-applications', {
           replace: true,
@@ -347,9 +449,30 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
         const backendErrors = {};
 
         Object.entries(responseData).forEach(([field, messages]) => {
-          backendErrors[field] = Array.isArray(messages)
-            ? messages.join(' ')
-            : String(messages);
+          if (
+            field === 'student_admission_numbers' &&
+            messages &&
+            typeof messages === 'object' &&
+            !Array.isArray(messages)
+          ) {
+            const detail = messages.detail || '';
+            const invalidNumbers = Array.isArray(messages.invalid_numbers)
+              ? messages.invalid_numbers
+              : [];
+
+            backendErrors[field] = [
+              detail,
+              invalidNumbers.length
+                ? `Invalid admission numbers: ${invalidNumbers.join(', ')}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+          } else {
+            backendErrors[field] = Array.isArray(messages)
+              ? messages.join(' ')
+              : String(messages);
+          }
         });
 
         setErrors({
@@ -461,6 +584,7 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
                 setErrors((previous) => ({
                   ...previous,
                   requested_role: '',
+                  student_admission_numbers: '',
                   general: '',
                 }));
               }}
@@ -479,6 +603,84 @@ function RegisterPage({ schoolMode = false, invitationMode = false }) {
             {errors.requested_role && (
               <span className="register-field-error">
                 {errors.requested_role}
+              </span>
+            )}
+          </div>
+        )}
+
+        {isParentApplication && (
+          <div className="register-admission-section">
+            <div className="register-admission-heading">
+              <div>
+                <strong>Link your children to your account</strong>
+                <p>
+                  Enter the admission number of each child currently enrolled
+                  in this school. The school will verify your request before
+                  granting parent access.
+                </p>
+              </div>
+            </div>
+
+            <div className="register-admission-fields">
+              {studentAdmissionNumbers.map((number, index) => (
+                <div
+                  className="register-admission-row"
+                  key={index}
+                >
+                  <div className="register-field">
+                    <label htmlFor={`student-admission-${index}`}>
+                      Student admission number {index + 1}
+                    </label>
+
+                    <input
+                      id={`student-admission-${index}`}
+                      type="text"
+                      value={number}
+                      onChange={(event) =>
+                        handleAdmissionNumberChange(
+                          index,
+                          event.target.value
+                        )
+                      }
+                      placeholder="Enter admission number"
+                      autoComplete="off"
+                      disabled={loading || recoveryMode !== ''}
+                    />
+                  </div>
+
+                  {studentAdmissionNumbers.length > 1 && (
+                    <button
+                      type="button"
+                      className="register-remove-admission"
+                      onClick={() => removeAdmissionNumberField(index)}
+                      disabled={loading || recoveryMode !== ''}
+                      aria-label={`Remove admission number ${index + 1}`}
+                      title="Remove admission number"
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="register-add-admission"
+              onClick={addAdmissionNumberField}
+              disabled={
+                loading ||
+                recoveryMode !== '' ||
+                studentAdmissionNumbers.length >= 50
+              }
+            >
+              <Plus size={17} />
+              Add another child
+            </button>
+
+            {errors.student_admission_numbers && (
+              <span className="register-field-error">
+                {errors.student_admission_numbers}
               </span>
             )}
           </div>

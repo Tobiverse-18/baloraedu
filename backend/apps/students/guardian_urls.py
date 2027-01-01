@@ -3,6 +3,7 @@ from django.urls import path
 from apps.students.guardian_views import (
     GuardianListCreateView,
     GuardianDetailView,
+    ParentSelfProfileView,
 )
 
 from apps.students.guardian_relationship_views import (
@@ -34,5 +35,10 @@ urlpatterns = [
         "relationships/<uuid:relationship_id>/",
         StudentGuardianDetailView.as_view(),
         name="student-guardian-detail",
+    ),
+    path(
+        "me/profile/",
+        ParentSelfProfileView.as_view(),
+        name="parent-self-profile",
     ),
 ]

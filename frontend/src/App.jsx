@@ -11,13 +11,23 @@ import PublicSchoolPage from './pages/PublicSchoolPage/PublicSchoolPage';
 
 import SchoolSelectionPage from './pages/SchoolSelectionPage/SchoolSelectionPage';
 import SchoolWorkspacePage from './pages/SchoolWorkspacePage/SchoolWorkspacePage';
+
 import StudentDashboardPage from './pages/StudentDashboardPage/StudentDashboardPage';
 import StudentTimetablePage from './pages/StudentTimetablePage/StudentTimetablePage';
 import StudentAttendancePage from './pages/StudentAttendancePage/StudentAttendancePage';
+import StudentProfilePage from './pages/StudentProfilePage/StudentProfilePage';
+
+import ParentDashboardPage from './pages/ParentDashboardPage/ParentDashboardPage';
+import MyChildrenPage from './pages/MyChildrenPage/MyChildrenPage';
+import ParentAttendancePage from './pages/ParentAttendancePage/ParentAttendancePage';
+import ParentTimetablePage from './pages/ParentTimetablePage/ParentTimetablePage';
+import ParentProfilePage from './pages/ParentProfilePage/ParentProfilePage';
 
 import StudentPortalLayout from './components/StudentPortalLayout/StudentPortalLayout';
+import ParentPortalLayout from './components/ParentPortalLayout/ParentPortalLayout';
 
 import StudentsPage from './pages/StudentsPage/StudentsPage';
+import ParentsPage from './pages/ParentsPage/ParentsPage';
 import ClassEnrollmentPage from './pages/ClassEnrollmentPage/ClassEnrollmentPage';
 import AcademicSetupPage from './pages/AcademicSetupPage/AcademicSetupPage';
 import StaffManagementPage from './pages/StaffManagementPage/StaffManagementPage';
@@ -34,6 +44,8 @@ import SchoolInvitationPage from './pages/SchoolInvitationPage/SchoolInvitationP
 import PublicRoute from './routes/PublicRoute';
 import ProtectedRoute from './routes/ProtectedRoute';
 import SchoolRoleRoute from './routes/SchoolRoleRoute';
+
+/* Student portal routes */
 
 function StudentDashboardRoute() {
   const { schoolId } = useParams();
@@ -62,6 +74,68 @@ function StudentAttendanceRoute() {
     <StudentPortalLayout schoolId={schoolId}>
       <StudentAttendancePage schoolId={schoolId} />
     </StudentPortalLayout>
+  );
+}
+
+function StudentProfileRoute() {
+  const { schoolId } = useParams();
+
+  return (
+    <StudentPortalLayout schoolId={schoolId}>
+      <StudentProfilePage schoolId={schoolId} />
+    </StudentPortalLayout>
+  );
+}
+
+/* Parent portal routes */
+
+function ParentDashboardRoute() {
+  const { schoolId } = useParams();
+
+  return (
+    <ParentPortalLayout schoolId={schoolId}>
+      <ParentDashboardPage schoolId={schoolId} />
+    </ParentPortalLayout>
+  );
+}
+
+function ParentChildrenRoute() {
+  const { schoolId } = useParams();
+
+  return (
+    <ParentPortalLayout schoolId={schoolId}>
+      <MyChildrenPage schoolId={schoolId} />
+    </ParentPortalLayout>
+  );
+}
+
+function ParentAttendanceRoute() {
+  const { schoolId } = useParams();
+
+  return (
+    <ParentPortalLayout schoolId={schoolId}>
+      <ParentAttendancePage schoolId={schoolId} />
+    </ParentPortalLayout>
+  );
+}
+
+function ParentTimetableRoute() {
+  const { schoolId } = useParams();
+
+  return (
+    <ParentPortalLayout schoolId={schoolId}>
+      <ParentTimetablePage schoolId={schoolId} />
+    </ParentPortalLayout>
+  );
+}
+
+function ParentProfileRoute() {
+  const { schoolId } = useParams();
+
+  return (
+    <ParentPortalLayout schoolId={schoolId}>
+      <ParentProfilePage schoolId={schoolId} />
+    </ParentPortalLayout>
   );
 }
 
@@ -134,6 +208,11 @@ function App() {
           />
 
           <Route
+            path="/schools/:schoolId/parents"
+            element={<ParentsPage />}
+          />
+
+          <Route
             path="/schools/:schoolId/enrollments"
             element={<ClassEnrollmentPage />}
           />
@@ -190,6 +269,39 @@ function App() {
             path="/schools/:schoolId/student/attendance"
             element={<StudentAttendanceRoute />}
           />
+
+          <Route
+            path="/schools/:schoolId/student/profile"
+            element={<StudentProfileRoute />}
+          />
+        </Route>
+
+        {/* Dedicated parent portal */}
+        <Route element={<SchoolRoleRoute parentOnly />}>
+          <Route
+            path="/schools/:schoolId/parent"
+            element={<ParentDashboardRoute />}
+          />
+
+          <Route
+            path="/schools/:schoolId/parent/children"
+            element={<ParentChildrenRoute />}
+          />
+
+          <Route
+            path="/schools/:schoolId/parent/attendance"
+            element={<ParentAttendanceRoute />}
+          />
+
+          <Route
+            path="/schools/:schoolId/parent/timetable"
+            element={<ParentTimetableRoute />}
+          />
+
+          <Route
+            path="/schools/:schoolId/parent/profile"
+            element={<ParentProfileRoute />}
+          />
         </Route>
 
         {/* Student and other membership applications */}
@@ -200,7 +312,10 @@ function App() {
       </Route>
 
       {/* Fallback */}
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route
+        path="*"
+        element={<Navigate to="/" replace />}
+      />
     </Routes>
   );
 }

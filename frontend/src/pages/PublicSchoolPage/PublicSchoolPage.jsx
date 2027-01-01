@@ -18,13 +18,17 @@ import {
   Mail,
   MapPin,
   Phone,
+  Plus,
   School,
   ShieldCheck,
+  Trash2,
   Users,
 } from 'lucide-react';
 
 import { useAuth } from '../../hooks/useAuth';
-import schoolService from '../../services/schoolService';
+import schoolService, {
+  redirectToCanonicalSchoolSlug,
+} from '../../services/schoolService';
 import applicationService from '../../services/applicationService';
 
 import './PublicSchoolPage.css';
@@ -90,8 +94,20 @@ const APPLICATION_ROLES = [
 function getErrorMessage(error) {
   const data = error.response?.data;
 
+  if (typeof data === 'string') {
+    return data;
+  }
+
   if (typeof data?.detail === 'string') {
     return data.detail;
+  }
+
+  if (typeof data?.student_admission_numbers?.detail === 'string') {
+    return data.student_admission_numbers.detail;
+  }
+
+  if (Array.isArray(data?.student_admission_numbers)) {
+    return data.student_admission_numbers.join(' ');
   }
 
   if (typeof data?.requested_role === 'string') {
@@ -107,20 +123,20 @@ function getErrorMessage(error) {
   }
 
   if (typeof data === 'object' && data !== null) {
-    const firstError = Object.values(data).find(
-      (value) => typeof value === 'string' || Array.isArray(value)
-    );
+    for (const value of Object.values(data)) {
+      if (typeof value === 'string') return value;
 
-    if (Array.isArray(firstError)) {
-      return firstError.join(' ');
-    }
+      if (Array.isArray(value)) {
+        return value.join(' ');
+      }
 
-    if (typeof firstError === 'string') {
-      return firstError;
+      if (typeof value?.detail === 'string') {
+        return value.detail;
+      }
     }
   }
 
-  return 'Something went wrong. Please try again.';
+  return 'We could not submit your application. Please check your information and try again.';
 }
 
 function PublicSchoolPage() {
@@ -138,50 +154,69 @@ function PublicSchoolPage() {
     location.state?.requestedRole || ''
   );
 
+  const [studentAdmissionNumbers, setStudentAdmissionNumbers] = useState(['']);
+
   const [submitting, setSubmitting] = useState(false);
   const [applicationSuccess, setApplicationSuccess] = useState(false);
   const [applicationError, setApplicationError] = useState('');
 
-  useEffect(() => {
-    let isMounted = true;
+    useEffect(() => {
+      let isMounted = true;
 
-    const loadSchool = async () => {
-      try {
-        setPageLoading(true);
-        setPageError('');
+      const loadSchool = async () => {
+        try {
+          setPageLoading(true);
+          setPageError('');
 
-        const data = await schoolService.getPublicSchool(slug);
+          const data = await schoolService.getPublicSchool(slug);
 
-        if (isMounted) {
-          setSchool(data);
-        }
-      } catch (error) {
-        if (isMounted) {
-          if (error.response?.status === 404) {
-            setPageError(
-              'We could not find this school. It may no longer be available.'
-            );
-          } else {
-            setPageError(
-              'Unable to load this school right now. Please try again.'
-            );
+          if (isMounted) {
+            if (
+              redirectToCanonicalSchoolSlug(
+                data,
+                slug,
+                location,
+                navigate
+              )
+            ) {
+              return;
+            }
+
+            setSchool(data);
+          }
+        } catch (error) {
+          if (isMounted) {
+            if (error.response?.status === 404) {
+              setPageError(
+                'We could not find this school. It may no longer be available.'
+              );
+            } else {
+              setPageError(
+                'Unable to load this school right now. Please try again.'
+              );
+            }
+          }
+        } finally {
+          if (isMounted) {
+            setPageLoading(false);
           }
         }
-      } finally {
-        if (isMounted) {
-          setPageLoading(false);
-        }
+      };
+
+      if (slug) {
+        loadSchool();
       }
-    };
 
-    if (slug) {
-      loadSchool();
-    }
-
-    return () => {
-      isMounted = false;
-    };
-  }, [slug]);
+      return () => {
+        isMounted = false;
+      };
+    }, [
+      slug,
+      location.pathname,
+      location.search,
+      location.hash,
+      navigate,
+    ]);
 
 
   const handleLogin = () => {
@@ -200,6 +235,28 @@ function PublicSchoolPage() {
     });
   };
 
+  const addAdmissionNumberField = () => {
+    if (studentAdmissionNumbers.length >= 50) return;
+
+    setStudentAdmissionNumbers((previous) => [
+      ...previous,
+      '',
+    ]);
+  };
+
+  const removeAdmissionNumberField = (index) => {
+    setStudentAdmissionNumbers((previous) =>
+      previous.filter((_, fieldIndex) => fieldIndex !== index)
+    );
+  };
+
+  const updateAdmissionNumber = (index, value) => {
+    setStudentAdmissionNumbers((previous) =>
+      previous.map((number, fieldIndex) =>
+        fieldIndex === index ? value : number
+      )
+    );
+  };
 
   const handleApplication = async (event) => {
     event.preventDefault();
@@ -217,15 +274,46 @@ function PublicSchoolPage() {
       return;
     }
 
+    const admissionNumbers = studentAdmissionNumbers
+      .map((number) => number.trim())
+      .filter(Boolean);
+
+    if (selectedRole === 'parent') {
+      if (admissionNumbers.length === 0) {
+        setApplicationError(
+          'Enter at least one student admission number.'
+        );
+        return;
+      }
+
+      const uniqueNumbers = new Set(
+        admissionNumbers.map((number) => number.toLowerCase())
+      );
+
+      if (uniqueNumbers.size !== admissionNumbers.length) {
+        setApplicationError(
+          'You have entered the same student admission number more than once.'
+        );
+        return;
+      }
+    }
+
     try {
       setSubmitting(true);
 
-      await applicationService.apply(school.id, {
+      const applicationData = {
         requested_role: selectedRole,
-      });
+      };
+
+      if (selectedRole === 'parent') {
+        applicationData.student_admission_numbers = admissionNumbers;
+      }
+
+      await applicationService.apply(school.id, applicationData);
 
       setApplicationSuccess(true);
       setSelectedRole('');
+      setStudentAdmissionNumbers(['']);
     } catch (error) {
       setApplicationError(getErrorMessage(error));
     } finally {
@@ -523,6 +611,77 @@ function PublicSchoolPage() {
                     )?.description
                   }
                 </p>
+              )}
+
+              {selectedRole === 'parent' && (
+                <div className="public-school-parent-admission-section">
+                  <div className="public-school-parent-admission-heading">
+                    <div>
+                      <h3>Connect your children</h3>
+                      <p>
+                        Enter the admission number of each child currently
+                        enrolled in this school.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="public-school-admission-fields">
+                    {studentAdmissionNumbers.map((admissionNumber, index) => (
+                      <div
+                        className="public-school-admission-field"
+                        key={index}
+                      >
+                        <div className="public-school-admission-input-wrapper">
+                          <label htmlFor={`student-admission-${index}`}>
+                            Child {index + 1} admission number
+                          </label>
+
+                          <input
+                            id={`student-admission-${index}`}
+                            type="text"
+                            value={admissionNumber}
+                            onChange={(event) =>
+                              updateAdmissionNumber(index, event.target.value)
+                            }
+                            placeholder="e.g. STU-10001"
+                            maxLength={50}
+                            disabled={submitting}
+                          />
+                        </div>
+
+                        {studentAdmissionNumbers.length > 1 && (
+                          <button
+                            type="button"
+                            className="public-school-remove-admission"
+                            onClick={() => removeAdmissionNumberField(index)}
+                            disabled={submitting}
+                            aria-label={`Remove child ${index + 1}`}
+                            title="Remove child"
+                          >
+                            <Trash2 size={17} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="public-school-add-admission"
+                    onClick={addAdmissionNumberField}
+                    disabled={
+                      submitting || studentAdmissionNumbers.length >= 50
+                    }
+                  >
+                    <Plus size={17} />
+                    Add another child
+                  </button>
+
+                  <p className="public-school-admission-note">
+                    The school will verify your application before granting
+                    you access to your children's records.
+                  </p>
+                </div>
               )}
 
               {applicationError && (

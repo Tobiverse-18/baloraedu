@@ -102,7 +102,7 @@ class StudentGuardianListCreateView(
 
 class StudentGuardianDetailView(
     StudentGuardianQuerysetMixin,
-    generics.RetrieveUpdateAPIView,
+    generics.RetrieveUpdateDestroyAPIView,
 ):
     """
     GET:
@@ -113,7 +113,8 @@ class StudentGuardianDetailView(
         Requires guardians.manage.
 
     DELETE:
-        Not supported.
+        Remove the relationship only.
+        The student and guardian records remain intact.
     """
 
     lookup_field = "pk"

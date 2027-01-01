@@ -214,7 +214,14 @@ function SchoolWorkspacePage() {
   if (pageError || !school) {
     return (
       <div className="workspace-error-page">
-        <img src={logo} alt="BaloraEdu" />
+        <img
+          src={school?.logo || logo}
+          alt={school?.name || 'BaloraEdu'}
+          onError={(event) => {
+            event.currentTarget.onerror = null;
+            event.currentTarget.src = logo;
+          }}
+        />
 
         <div className="workspace-error-content">
           <div className="workspace-error-icon">
@@ -265,7 +272,14 @@ function SchoolWorkspacePage() {
         }`}
       >
         <div className="workspace-brand">
-          <img src={logo} alt="BaloraEdu" />
+          <img
+            src={school.logo || logo}
+            alt={school.name || 'BaloraEdu'}
+            onError={(event) => {
+              event.currentTarget.onerror = null;
+              event.currentTarget.src = logo;
+            }}
+          />
 
           <button
             type="button"

@@ -42,12 +42,23 @@ class SchoolCalendarBaseView:
         )
 
     def get_membership(self, school):
-        return get_object_or_404(
-            SchoolMembership,
-            school=school,
-            user=self.request.user,
-            status=SchoolMembership.Status.ACTIVE,
+        membership = getattr(
+            self.request,
+            "school_membership",
+            None,
         )
+
+        if (
+            membership is None
+            or membership.school_id != school.id
+            or membership.user_id != self.request.user.id
+            or membership.status != SchoolMembership.Status.ACTIVE
+        ):
+            raise PermissionDenied(
+                "You do not have an active membership in this school."
+            )
+
+        return membership
 
     def check_management_role(self, membership):
         if membership.role not in MANAGEMENT_ROLES:

@@ -1,9 +1,27 @@
 
 import { Navigate, Outlet, useParams } from 'react-router-dom';
-
 import { useSchool } from '../hooks/useSchool';
+import { getSchoolWorkspacePath } from '../utils/schoolRoleRouting';
 
-function SchoolRoleRoute({ studentOnly = false }) {
+const STAFF_ROLES = [
+  'school_owner',
+  'school_admin',
+  'principal',
+  'accountant',
+  'teacher',
+  'staff',
+];
+
+const VALID_ROLES = [
+  ...STAFF_ROLES,
+  'parent',
+  'student',
+];
+
+function SchoolRoleRoute({
+  studentOnly = false,
+  parentOnly = false,
+}) {
   const { schoolId } = useParams();
 
   const {
@@ -12,7 +30,7 @@ function SchoolRoleRoute({ studentOnly = false }) {
     hasSelectedSchool,
   } = useSchool();
 
-  // A school must be selected, and it must match the URL.
+  // A valid school and role must be selected.
   if (
     !hasSelectedSchool ||
     String(selectedSchoolId) !== String(schoolId)
@@ -20,23 +38,44 @@ function SchoolRoleRoute({ studentOnly = false }) {
     return <Navigate to="/schools" replace />;
   }
 
-  const isStudent = selectedRole === 'student';
-
-  // Students must use their dedicated dashboard.
-  if (isStudent && !studentOnly) {
-    return (
-      <Navigate
-        to={`/schools/${schoolId}/student`}
-        replace
-      />
-    );
+  // Reject unknown or unsupported roles.
+  if (!VALID_ROLES.includes(selectedRole)) {
+    return <Navigate to="/schools" replace />;
   }
 
-  // Non-students cannot access the student dashboard.
-  if (!isStudent && studentOnly) {
+  // Student portal protection.
+  if (studentOnly) {
+    if (selectedRole !== 'student') {
+      return (
+        <Navigate
+          to={getSchoolWorkspacePath(schoolId, selectedRole)}
+          replace
+        />
+      );
+    }
+
+    return <Outlet />;
+  }
+
+  // Parent portal protection.
+  if (parentOnly) {
+    if (selectedRole !== 'parent') {
+      return (
+        <Navigate
+          to={getSchoolWorkspacePath(schoolId, selectedRole)}
+          replace
+        />
+      );
+    }
+
+    return <Outlet />;
+  }
+
+  // Default: staff workspace protection.
+  if (!STAFF_ROLES.includes(selectedRole)) {
     return (
       <Navigate
-        to={`/schools/${schoolId}`}
+        to={getSchoolWorkspacePath(schoolId, selectedRole)}
         replace
       />
     );

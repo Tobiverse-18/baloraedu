@@ -713,3 +713,113 @@ class StudentDashboardAPITests(StudentAPITestBase):
                     response.status_code,
                     status.HTTP_403_FORBIDDEN,
                 )
+
+
+class StudentSelfProfileAPITests(StudentAPITestBase):
+
+    @property
+    def profile_url(self):
+        return f"/api/schools/{self.school.id}/students/me/profile/"
+
+    def create_linked_student(self):
+        student_user = self.create_user("student-profile@example.com")
+
+        self.create_membership(
+            student_user,
+            self.school,
+            SchoolMembership.Role.STUDENT,
+        )
+
+        student = self.create_student(
+            "PROFILE001",
+            user=student_user,
+            first_name="John",
+            last_name="Doe",
+        )
+
+        self.authenticate(student_user)
+
+        return student_user, student
+
+    def test_student_can_retrieve_own_profile(self):
+        student_user, student = self.create_linked_student()
+
+        response = self.client.get(self.profile_url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(str(response.data["id"]), str(student.id))
+        self.assertEqual(response.data["first_name"], "John")
+        self.assertEqual(response.data["email"], student.email)
+
+    def test_student_can_update_permitted_profile_fields(self):
+        student_user, student = self.create_linked_student()
+
+        response = self.client.patch(
+            self.profile_url,
+            {
+                "first_name": "Updated",
+                "middle_name": "Middle",
+                "last_name": "Student",
+                "date_of_birth": "2011-06-15",
+                "gender": Student.Gender.FEMALE,
+                "phone_number": "08098765432",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        student.refresh_from_db()
+
+        self.assertEqual(student.first_name, "Updated")
+        self.assertEqual(student.middle_name, "Middle")
+        self.assertEqual(student.last_name, "Student")
+        self.assertEqual(str(student.date_of_birth), "2011-06-15")
+        self.assertEqual(student.gender, Student.Gender.FEMALE)
+        self.assertEqual(student.phone_number, "08098765432")
+
+    def test_student_cannot_change_email_or_restricted_fields(self):
+        student_user, student = self.create_linked_student()
+
+        original_email = student.email
+        original_admission_number = student.admission_number
+        original_address = student.address
+        original_notes = student.notes
+
+        response = self.client.patch(
+            self.profile_url,
+            {
+                "email": "changed@example.com",
+                "admission_number": "CHANGED001",
+                "address": "Changed Address",
+                "notes": "Changed notes",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        student.refresh_from_db()
+
+        self.assertEqual(student.email, original_email)
+        self.assertEqual(student.admission_number, original_admission_number)
+        self.assertEqual(student.address, original_address)
+        self.assertEqual(student.notes, original_notes)
+
+    def test_non_student_cannot_access_student_profile_endpoint(self):
+        self.authenticate(self.admin)
+
+        response = self.client.get(self.profile_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_unauthenticated_user_cannot_access_student_profile(self):
+        response = self.client.get(self.profile_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )

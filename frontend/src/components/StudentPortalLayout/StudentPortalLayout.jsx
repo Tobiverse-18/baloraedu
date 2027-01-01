@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   BookOpen,
@@ -19,6 +19,7 @@ import {
 
 import { useAuth } from '../../hooks/useAuth';
 import { useLocation, useNavigate } from 'react-router-dom';
+import schoolService from '../../services/schoolService';
 
 import logo from '../../assets/balora_logo.png';
 
@@ -63,7 +64,7 @@ const navigationItems = [
   {
     label: 'My Profile',
     icon: UserRound,
-    comingSoon: true,
+    path: 'student/profile',
   },
 ];
 
@@ -74,6 +75,37 @@ function StudentPortalLayout({ children, schoolId }) {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [schoolBranding, setSchoolBranding] = useState(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadSchoolBranding = async () => {
+      try {
+        const data = await schoolService.getStudentSchoolBranding(
+          schoolId
+        );
+
+        if (isMounted) {
+          setSchoolBranding(data);
+        }
+      } catch (error) {
+        console.error('Failed to load school branding:', error);
+
+        if (isMounted) {
+          setSchoolBranding(null);
+        }
+      }
+    };
+
+    if (schoolId) {
+      loadSchoolBranding();
+    }
+
+    return () => {
+      isMounted = false;
+    };
+  }, [schoolId]);
 
   const displayName =
     user?.first_name ||
@@ -85,7 +117,9 @@ function StudentPortalLayout({ children, schoolId }) {
     ? 'Attendance'
     : location.pathname.endsWith('/timetable')
       ? 'Timetable'
-      : 'Dashboard';
+      : location.pathname.endsWith('/profile')
+        ? 'My Profile'
+        : 'Dashboard';
 
   const handleLogout = async () => {
     try {
@@ -102,6 +136,9 @@ function StudentPortalLayout({ children, schoolId }) {
     navigate(`/schools/${schoolId}/${item.path}`);
     setSidebarOpen(false);
   };
+
+  const schoolLogo = schoolBranding?.logo || logo;
+  const schoolName = schoolBranding?.name || 'BaloraEdu';
 
   return (
     <div className="student-portal-layout">
@@ -120,7 +157,14 @@ function StudentPortalLayout({ children, schoolId }) {
         }`}
       >
         <div className="student-sidebar-brand">
-          <img src={logo} alt="BaloraEdu" />
+          <img
+            src={schoolLogo}
+            alt={schoolName}
+            onError={(event) => {
+              event.currentTarget.onerror = null;
+              event.currentTarget.src = logo;
+            }}
+          />
 
           <button
             type="button"

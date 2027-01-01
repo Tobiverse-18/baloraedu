@@ -331,32 +331,34 @@ class StaffProfileTests(StaffModelTestBase):
 
         self.assertEqual(staff.user, user)
 
-    def test_teaching_staff_cannot_link_to_accountant_membership(self):
+    def test_teaching_staff_can_link_to_accountant_membership(self):
         user = self.create_user("accountant@example.com")
         self.create_membership(
             user,
             SchoolMembership.Role.ACCOUNTANT,
         )
 
-        with self.assertRaises(ValidationError):
-            self.create_staff(
-                user=user,
-            )
+        staff = self.create_staff(
+            user=user,
+        )
 
-    def test_non_teaching_staff_cannot_link_to_teacher_membership(self):
+        self.assertEqual(staff.user, user)
+
+    def test_non_teaching_staff_can_link_to_teacher_membership(self):
         user = self.create_user("teacher2@example.com")
         self.create_membership(
             user,
             SchoolMembership.Role.TEACHER,
         )
 
-        with self.assertRaises(ValidationError):
-            self.create_staff(
-                staff_number="STF-002",
-                staff_type=StaffProfile.StaffType.NON_TEACHING,
-                job_title="Administrative Officer",
-                user=user,
-            )
+        staff = self.create_staff(
+            staff_number="STF-002",
+            staff_type=StaffProfile.StaffType.NON_TEACHING,
+            job_title="Administrative Officer",
+            user=user,
+        )
+
+        self.assertEqual(staff.user, user)
 
     def test_user_without_school_membership_cannot_be_linked(self):
         user = self.create_user("nomembership@example.com")

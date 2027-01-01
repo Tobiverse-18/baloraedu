@@ -231,3 +231,131 @@
   font-size: 12px;
   line-height: 1.5;
 }
+
+/* Parent admission number section */
+.register-admission-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: #f8f5f1;
+  border: 1px solid #e7ddd3;
+  border-radius: 11px;
+}
+
+.register-admission-heading strong {
+  display: block;
+  color: #542033;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.register-admission-heading p {
+  margin: 6px 0 0;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.register-admission-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.register-admission-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+}
+
+.register-admission-row .register-field {
+  flex: 1;
+}
+
+.register-admission-row .register-field input {
+  height: 47px;
+}
+
+.register-add-admission,
+.register-remove-admission {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.register-add-admission {
+  align-self: flex-start;
+  min-height: 39px;
+  padding: 8px 12px;
+  color: #702d43;
+  background: #f0e4d5;
+  border: 1px solid #dfcabb;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.register-add-admission:hover:not(:disabled) {
+  background: #e8d6c4;
+}
+
+.register-remove-admission {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 2px;
+  color: #b42318;
+  background: #fff;
+  border: 1px solid #fecdca;
+}
+
+.register-remove-admission:hover:not(:disabled) {
+  background: #fef3f2;
+}
+
+.register-add-admission:disabled,
+.register-remove-admission:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Registration select field */
+.register-field select {
+  width: 100%;
+  min-height: 49px;
+  padding: 0 14px;
+  color: #17243b;
+  background: #fff;
+  border: 1px solid #d0d5dd;
+  border-radius: 9px;
+  outline: none;
+  font: inherit;
+  font-size: 14px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.register-field select:focus {
+  border-color: #2457d6;
+  box-shadow: 0 0 0 3px rgba(36, 87, 214, 0.1);
+}
+
+@media (max-width: 520px) {
+  .register-admission-section {
+    padding: 13px;
+  }
+
+  .register-admission-row .register-field input {
+    height: 45px;
+  }
+
+  .register-remove-admission {
+    flex-basis: 38px;
+    width: 38px;
+    height: 38px;
+  }
+}

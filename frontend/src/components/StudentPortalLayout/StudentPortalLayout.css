@@ -43,7 +43,8 @@
 .student-sidebar-brand img {
   display: block;
   width: 145px;
-  max-height: 45px;
+  max-width: 85%;
+  height: 45px;
   object-fit: contain;
   object-position: left center;
 }

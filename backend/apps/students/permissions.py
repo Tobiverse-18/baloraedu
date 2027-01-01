@@ -1,8 +1,8 @@
+
 from rest_framework.permissions import BasePermission, SAFE_METHODS
-
 from rest_framework.exceptions import PermissionDenied
-from apps.students.models import Student
 
+from apps.students.models import Student
 from apps.schools.models import SchoolMembership
 from apps.schools.permission_registry import SchoolPermissions
 from apps.schools.permissions import (
@@ -57,23 +57,15 @@ class HasStudentPermission(BasePermission):
         return HasSchoolPermission().has_permission(request, view)
 
 
-
-from rest_framework.permissions import BasePermission, SAFE_METHODS
-
-from apps.schools.models import SchoolMembership
-from apps.schools.permission_registry import SchoolPermissions
-from apps.schools.permissions import (
-    HasSchoolPermission,
-    IsActiveSchoolMember,
-)
-
-
 class HasGuardianPermission(BasePermission):
     """
     Controls access to guardian records within a school.
 
+    All authorised school staff can access guardian records
+    according to their effective school permissions.
+
     Parents have read-only access to their own guardian profile.
-    Students and teachers have no access.
+    Students have no access.
     """
 
     message = "You do not have permission to access guardian records."
@@ -85,7 +77,6 @@ class HasGuardianPermission(BasePermission):
         if not view.kwargs.get("school_id"):
             return False
 
-        # Resolve and validate the explicitly selected membership first.
         if not IsActiveSchoolMember().has_permission(request, view):
             return False
 
@@ -94,14 +85,12 @@ class HasGuardianPermission(BasePermission):
         if membership is None:
             return False
 
-        # Parents retain read-only access to their own guardian profile.
+        # Parents can only perform read operations.
         if membership.role == SchoolMembership.Role.PARENT:
             return request.method in SAFE_METHODS
 
-        if membership.role in (
-            SchoolMembership.Role.STUDENT,
-            SchoolMembership.Role.TEACHER,
-        ):
+        # Students cannot access parent management.
+        if membership.role == SchoolMembership.Role.STUDENT:
             return False
 
         if request.method in SAFE_METHODS:
@@ -120,9 +109,14 @@ class HasStudentGuardianPermission(BasePermission):
     """
     Controls access to student-guardian relationships.
 
+    All authorised school staff can manage relationships
+    according to their effective school permissions.
+
     Parents have read-only access to their own relationships.
-    Students and teachers have no access.
-    DELETE is not supported.
+    Students have no access.
+
+    DELETE is permitted for authorised staff so that an
+    incorrect student-guardian relationship can be removed.
     """
 
     message = (
@@ -136,7 +130,6 @@ class HasStudentGuardianPermission(BasePermission):
         if not view.kwargs.get("school_id"):
             return False
 
-        # Resolve and validate the explicitly selected membership first.
         if not IsActiveSchoolMember().has_permission(request, view):
             return False
 
@@ -145,20 +138,17 @@ class HasStudentGuardianPermission(BasePermission):
         if membership is None:
             return False
 
-        if membership.role in (
-            SchoolMembership.Role.TEACHER,
-            SchoolMembership.Role.STUDENT,
-        ):
-            return False
-
-        # Parents may only read; queryset filtering limits them to
-        # relationships connected to their own Guardian profile.
+        # Parents can only read their own relationships.
         if membership.role == SchoolMembership.Role.PARENT:
             return request.method in SAFE_METHODS
 
+        # Students cannot access parent-student relationships.
+        if membership.role == SchoolMembership.Role.STUDENT:
+            return False
+
         if request.method in SAFE_METHODS:
             required_permission = SchoolPermissions.GUARDIANS_VIEW
-        elif request.method in ("POST", "PUT", "PATCH"):
+        elif request.method in ("POST", "PUT", "PATCH", "DELETE"):
             required_permission = SchoolPermissions.GUARDIANS_MANAGE
         else:
             return False
@@ -166,6 +156,7 @@ class HasStudentGuardianPermission(BasePermission):
         view.required_school_permission = required_permission
 
         return HasSchoolPermission().has_permission(request, view)
+
 
 def ensure_active_student_profile(user, school):
     """
@@ -175,6 +166,7 @@ def ensure_active_student_profile(user, school):
     Returns the profile if it exists. Leaves missing-profile
     handling to the calling view.
     """
+
     student = Student.objects.filter(
         school=school,
         user=user,

@@ -29,8 +29,10 @@ from apps.students.serializers import (
     StudentSerializer,
     StudentEnrollmentSerializer,
     StudentDashboardSerializer,
+    ParentStudentSerializer,
+    ParentStudentEnrollmentSerializer,
+    StudentSelfProfileSerializer,
 )
-
 
 
 class StudentSchoolQuerysetMixin:
@@ -99,6 +101,64 @@ class StudentSchoolQuerysetMixin:
 
         return queryset
 
+class StudentSelfProfileView(
+    StudentSchoolQuerysetMixin,
+    generics.GenericAPIView,
+):
+    """
+    Allows a student to view and update only their own
+    permitted personal profile information.
+    """
+
+    permission_classes = [
+        IsAuthenticated,
+        IsActiveSchoolMember,
+    ]
+
+    serializer_class = StudentSelfProfileSerializer
+
+    def get_object(self):
+        membership = self.get_membership()
+
+        if membership.role != SchoolMembership.Role.STUDENT:
+            raise PermissionDenied(
+                "This profile endpoint is only available to students."
+            )
+
+        return get_object_or_404(
+            Student,
+            school=self.get_school(),
+            user=self.request.user,
+            status=Student.Status.ACTIVE,
+        )
+
+    def get(self, request, *args, **kwargs):
+        student = self.get_object()
+        serializer = self.get_serializer(student)
+        return Response(serializer.data)
+
+    def patch(self, request, *args, **kwargs):
+        student = self.get_object()
+
+        serializer = self.get_serializer(
+            student,
+            data=request.data,
+            partial=True,
+        )
+
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            serializer.save()
+        except DjangoValidationError as exc:
+            detail = getattr(exc, "message_dict", None)
+
+            if detail is None:
+                detail = exc.messages
+
+            raise ValidationError(detail)
+
+        return Response(serializer.data)
 
 class StudentListCreateView(
     StudentSchoolQuerysetMixin,
@@ -149,6 +209,14 @@ class StudentListCreateView(
         context["school"] = self.get_school()
         return context
 
+    def get_serializer_class(self):
+        membership = self.get_membership()
+
+        if membership.role == SchoolMembership.Role.PARENT:
+            return ParentStudentSerializer
+
+        return StudentSerializer
+
 
 class FormerStudentListView(
     StudentSchoolQuerysetMixin,
@@ -192,12 +260,29 @@ class StudentDetailView(
     lookup_url_kwarg = "student_id"
 
     def get_queryset(self):
-        return self.get_student_queryset()
+        queryset = self.get_student_queryset()
+
+        membership = self.get_membership()
+
+        if membership.role == SchoolMembership.Role.PARENT:
+            queryset = queryset.filter(
+                status=Student.Status.ACTIVE
+            )
+
+        return queryset
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
         context["school"] = self.get_school()
         return context
+
+    def get_serializer_class(self):
+        membership = self.get_membership()
+
+        if membership.role == SchoolMembership.Role.PARENT:
+            return ParentStudentSerializer
+
+        return StudentSerializer
 
 class StudentRemovalView(
     StudentSchoolQuerysetMixin,
@@ -320,6 +405,14 @@ class StudentEnrollmentListCreateView(
                 )
             })
 
+    def get_serializer_class(self):
+        membership = self.get_membership()
+
+        if membership.role == SchoolMembership.Role.PARENT:
+            return ParentStudentEnrollmentSerializer
+
+        return StudentEnrollmentSerializer
+
 
 class StudentEnrollmentDetailView(
     StudentSchoolQuerysetMixin,
@@ -389,6 +482,41 @@ class StudentEnrollmentDetailView(
                 )
             })
 
+    def get_serializer_class(self):
+        membership = self.get_membership()
+
+        if membership.role == SchoolMembership.Role.PARENT:
+            return ParentStudentEnrollmentSerializer
+
+        return StudentEnrollmentSerializer
+
+class StudentSchoolBrandingView(
+    StudentSchoolQuerysetMixin,
+    generics.GenericAPIView,
+):
+    permission_classes = [
+        IsAuthenticated,
+        IsActiveSchoolMember,
+    ]
+
+    def get(self, request, *args, **kwargs):
+        membership = self.get_membership()
+
+        if membership.role != SchoolMembership.Role.STUDENT:
+            raise PermissionDenied(
+                "This endpoint is only available to student accounts."
+            )
+
+        school = self.get_school()
+
+        return Response({
+            "name": school.name,
+            "logo": (
+                request.build_absolute_uri(school.logo.url)
+                if school.logo
+                else None
+            ),
+        })
 
 class StudentDashboardView(StudentSchoolQuerysetMixin, generics.GenericAPIView):
     permission_classes = [

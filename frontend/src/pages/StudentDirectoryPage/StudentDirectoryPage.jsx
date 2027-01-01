@@ -102,6 +102,7 @@ function StudentDirectoryPage() {
   const [showFormerStudents, setShowFormerStudents] = useState(false);
   const [removingStudentId, setRemovingStudentId] = useState(null);
   const [restoringStudentId, setRestoringStudentId] = useState(null);
+  const [studentRelationships, setStudentRelationships] = useState([]);
 
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -127,9 +128,19 @@ function StudentDirectoryPage() {
       setLoading(true);
       setError('');
 
-      const response = await schoolService.getStudents(schoolId);
+      const studentResponse = await schoolService.getStudents(schoolId);
 
-      setStudents(getStudentsArray(response));
+      setStudents(getStudentsArray(studentResponse));
+
+      try {
+        const relationshipResponse =
+          await schoolService.getParentGuardianRelationships(schoolId);
+
+        setStudentRelationships(getStudentsArray(relationshipResponse));
+      } catch (relationshipError) {
+        console.error('Failed to load student-parent relationships:', relationshipError);
+        setStudentRelationships([]);
+      }
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -207,6 +218,52 @@ function StudentDirectoryPage() {
       return matchesSearch && matchesClass;
     });
   }, [directoryStudents, search, classFilter]);
+
+  const studentParents = useMemo(() => {
+    const parentMap = {};
+
+    studentRelationships.forEach((relationship) => {
+      const studentId =
+        typeof relationship.student === 'object'
+          ? relationship.student?.id
+          : relationship.student;
+
+      if (!studentId) return;
+
+      const guardian = relationship.guardian;
+
+      const parentName =
+        relationship.guardian_name ||
+        guardian?.full_name ||
+        guardian?.name ||
+        (guardian
+          ? `${guardian.first_name || ''} ${guardian.last_name || ''}`.trim()
+          : '');
+
+      if (!parentName) return;
+
+      if (!parentMap[studentId]) {
+        parentMap[studentId] = [];
+      }
+
+      parentMap[studentId].push({
+        name: parentName,
+        isPrimary: relationship.is_primary,
+      });
+    });
+
+    Object.keys(parentMap).forEach((studentId) => {
+      parentMap[studentId].sort(
+        (a, b) => Number(b.isPrimary) - Number(a.isPrimary)
+      );
+
+      parentMap[studentId] = [
+        ...new Set(parentMap[studentId].map((parent) => parent.name)),
+      ];
+    });
+
+    return parentMap;
+  }, [studentRelationships]);
 
   const activeCount = students.length;
   const formerCount = formerStudents.length;
@@ -632,7 +689,7 @@ function StudentDirectoryPage() {
                     <th>Admission number</th>
                     <th>Class</th>
                     <th>Gender</th>
-                    <th>Phone number</th>
+                    <th>Parent</th>
                     <th>Status</th>
                     <th>Action</th>
                   </tr>
@@ -673,7 +730,19 @@ function StudentDirectoryPage() {
                           : '—'}
                       </td>
 
-                      <td>{student.phone_number || '—'}</td>
+                      <td>
+                        <div className="student-parent-cell">
+                          {studentParents[student.id]?.length ? (
+                            studentParents[student.id].map((parentName, index) => (
+                              <span key={`${student.id}-${index}`}>
+                                {parentName}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="student-no-parent">Not linked</span>
+                          )}
+                        </div>
+                      </td>
 
                       <td>
                         <span

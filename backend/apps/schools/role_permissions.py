@@ -116,6 +116,7 @@ ROLE_PERMISSIONS = {
         SchoolPermissions.STUDENTS_MANAGE,
         SchoolPermissions.TIMETABLES_VIEW,
         SchoolPermissions.GUARDIANS_VIEW,
+        SchoolPermissions.GUARDIANS_MANAGE,
         SchoolPermissions.ACADEMICS_VIEW,
         SchoolPermissions.STAFF_DIRECTORY_VIEW,
 
@@ -133,6 +134,9 @@ ROLE_PERMISSIONS = {
         SchoolPermissions.STUDENTS_MANAGE,
         SchoolPermissions.ACADEMICS_VIEW,
         SchoolPermissions.STAFF_DIRECTORY_VIEW,
+
+        SchoolPermissions.GUARDIANS_VIEW,
+        SchoolPermissions.GUARDIANS_MANAGE,
 
         SchoolPermissions.ATTENDANCE_VIEW,
         SchoolPermissions.ATTENDANCE_MANAGE,
@@ -153,6 +157,9 @@ ROLE_PERMISSIONS = {
         SchoolPermissions.TIMETABLES_VIEW,
         SchoolPermissions.ACADEMICS_VIEW,
         SchoolPermissions.CALENDAR_VIEW,
+
+        SchoolPermissions.GUARDIANS_VIEW,
+        SchoolPermissions.GUARDIANS_MANAGE,
     },
 
     SchoolMembership.Role.PARENT: {

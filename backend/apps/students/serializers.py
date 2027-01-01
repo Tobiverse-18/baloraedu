@@ -191,6 +191,60 @@ class StudentSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class StudentSelfProfileSerializer(serializers.ModelSerializer):
+    """
+    Allows an authenticated student to update only their own
+    permitted personal information.
+    """
+
+    full_name = serializers.CharField(read_only=True)
+    email = serializers.EmailField(read_only=True)
+
+    class Meta:
+        model = Student
+        fields = [
+            "id",
+            "first_name",
+            "middle_name",
+            "last_name",
+            "full_name",
+            "date_of_birth",
+            "gender",
+            "email",
+            "phone_number",
+        ]
+
+        read_only_fields = [
+            "id",
+            "full_name",
+            "email",
+        ]
+
+    def validate_first_name(self, value):
+        value = value.strip()
+
+        if not value:
+            raise serializers.ValidationError(
+                "First name is required."
+            )
+
+        return value
+
+    def validate_middle_name(self, value):
+        return value.strip()
+
+    def validate_last_name(self, value):
+        value = value.strip()
+
+        if not value:
+            raise serializers.ValidationError(
+                "Last name is required."
+            )
+
+        return value
+
+
+
 class GuardianSerializer(serializers.ModelSerializer):
     """
     Full guardian serializer for authorised school administrators.
@@ -298,6 +352,86 @@ class ParentGuardianSerializer(serializers.ModelSerializer):
         ]
 
         read_only_fields = fields
+
+
+class ParentSelfProfileSerializer(serializers.ModelSerializer):
+    """
+    Allows a parent to update only their own permitted
+    guardian profile information.
+
+    Login email and other school-controlled fields remain read-only.
+    """
+
+    full_name = serializers.SerializerMethodField()
+    email = serializers.EmailField(read_only=True)
+    gender = serializers.CharField(read_only=True)
+    is_active = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = Guardian
+        fields = [
+            "id",
+            "first_name",
+            "last_name",
+            "full_name",
+            "gender",
+            "email",
+            "phone_number",
+            "alternative_phone_number",
+            "occupation",
+            "address",
+            "is_active",
+        ]
+
+        read_only_fields = [
+            "id",
+            "full_name",
+            "gender",
+            "email",
+            "is_active",
+        ]
+
+    def get_full_name(self, obj):
+        return f"{obj.first_name} {obj.last_name}".strip()
+
+    def validate_first_name(self, value):
+        value = value.strip()
+
+        if not value:
+            raise serializers.ValidationError(
+                "First name is required."
+            )
+
+        return value
+
+    def validate_last_name(self, value):
+        value = value.strip()
+
+        if not value:
+            raise serializers.ValidationError(
+                "Last name is required."
+            )
+
+        return value
+
+    def validate_phone_number(self, value):
+        value = value.strip()
+
+        if not value:
+            raise serializers.ValidationError(
+                "Phone number is required."
+            )
+
+        return value
+
+    def validate_alternative_phone_number(self, value):
+        return value.strip()
+
+    def validate_occupation(self, value):
+        return value.strip()
+
+    def validate_address(self, value):
+        return value.strip()
 
 
 class StudentGuardianSerializer(serializers.ModelSerializer):
@@ -671,3 +805,115 @@ class StudentDashboardSerializer(serializers.Serializer):
         read_only=True,
         allow_null=True,
     )
+
+
+class ParentStudentSerializer(serializers.ModelSerializer):
+    """
+    Limited student information visible to an authenticated parent.
+
+    Excludes private contact details, passport information,
+    home address and internal administrative notes.
+    """
+
+    full_name = serializers.CharField(read_only=True)
+    current_class = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Student
+        fields = [
+            "id",
+            "admission_number",
+            "first_name",
+            "middle_name",
+            "last_name",
+            "full_name",
+            "current_class",
+            "gender",
+            "status",
+            "admission_date",
+        ]
+
+        read_only_fields = fields
+
+    def get_current_class(self, obj):
+        enrollments = getattr(
+            obj,
+            "current_active_enrollments",
+            None,
+        )
+
+        if enrollments is None:
+            current_session = AcademicSession.objects.filter(
+                school=obj.school,
+                is_current=True,
+            ).first()
+
+            if current_session is None:
+                return "Not assigned"
+
+            enrollment = (
+                StudentEnrollment.objects.filter(
+                    school=obj.school,
+                    student=obj,
+                    session=current_session,
+                    status=StudentEnrollment.Status.ACTIVE,
+                )
+                .select_related("school_class")
+                .first()
+            )
+        else:
+            enrollment = enrollments[0] if enrollments else None
+
+        if enrollment is None:
+            return "Not assigned"
+
+        return enrollment.school_class.full_name
+
+
+class ParentStudentEnrollmentSerializer(serializers.ModelSerializer):
+    """
+    Read-only enrollment information visible to parents.
+
+    Excludes internal school remarks.
+    """
+
+    student_name = serializers.CharField(
+        source="student.full_name",
+        read_only=True,
+    )
+
+    session_id = serializers.UUIDField(
+        source="session.id",
+        read_only=True,
+    )
+
+    session_name = serializers.CharField(
+        source="session.name",
+        read_only=True,
+    )
+
+    class_id = serializers.UUIDField(
+        source="school_class.id",
+        read_only=True,
+    )
+
+    class_name = serializers.CharField(
+        source="school_class.full_name",
+        read_only=True,
+    )
+
+    class Meta:
+        model = StudentEnrollment
+        fields = [
+            "id",
+            "student",
+            "student_name",
+            "session_id",
+            "session_name",
+            "class_id",
+            "class_name",
+            "enrollment_date",
+            "status",
+        ]
+
+        read_only_fields = fields

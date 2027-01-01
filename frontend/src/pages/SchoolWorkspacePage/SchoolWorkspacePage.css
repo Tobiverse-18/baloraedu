@@ -140,10 +140,10 @@
 }
 
 .workspace-brand img {
+  display: block;
   width: 172px;
   max-width: 85%;
-  height: auto;
-  max-height: 55px;
+  height: 48px;
   object-fit: contain;
   object-position: left center;
 }

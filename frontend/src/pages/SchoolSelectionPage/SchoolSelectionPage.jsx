@@ -26,6 +26,7 @@ import schoolService from '../../services/schoolService';
 
 import './SchoolSelectionPage.css';
 import logo from '../../assets/balora_logo.png';
+import { getSchoolWorkspacePath } from '../../utils/schoolRoleRouting';
 
 const initialFormData = {
   name: '',
@@ -179,12 +180,9 @@ function SchoolSelectionPage() {
 
       selectSchool(school.id, membership.role);
 
-      const destination =
-        membership.role === 'student'
-          ? `/schools/${school.id}/student`
-          : `/schools/${school.id}`;
-
-      navigate(destination);
+      navigate(
+        getSchoolWorkspacePath(school.id, membership.role)
+      );
       return;
     }
 
@@ -212,12 +210,9 @@ function SchoolSelectionPage() {
     setRoleSelection(null);
     setSelectedRole('');
 
-    const destination =
-      membership.role === 'student'
-        ? `/schools/${schoolId}/student`
-        : `/schools/${schoolId}`;
-
-    navigate(destination);
+    navigate(
+      getSchoolWorkspacePath(schoolId, membership.role)
+    );
   };
 
   const handleCloseRoleSelection = () => {

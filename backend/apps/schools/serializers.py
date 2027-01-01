@@ -1,6 +1,7 @@
 from django.utils import timezone
 from django.db import transaction
 from rest_framework import serializers
+from django.db.models import Q
 
 from .models import (
     School,
@@ -153,20 +154,17 @@ class SchoolMemberPermissionWriteSerializer(serializers.Serializer):
 
 
 class SchoolInvitationCreateSerializer(serializers.ModelSerializer):
-    """
-    Validates invitations created by authorised school managers.
-    """
+    guardian_id = serializers.UUIDField(
+        required=False,
+        write_only=True,
+    )
 
     class Meta:
         model = SchoolInvitation
-        fields = [
-            "email",
-            "role",
-        ]
+        fields = ["email", "role", "guardian_id"]
 
     def validate_email(self, value):
         email = value.strip().lower()
-
         actor_membership = self.context["actor_membership"]
 
         if email == actor_membership.user.email.lower():
@@ -178,7 +176,6 @@ class SchoolInvitationCreateSerializer(serializers.ModelSerializer):
 
     def validate_role(self, value):
         actor_membership = self.context["actor_membership"]
-
         actor_role = actor_membership.role
 
         if value == SchoolMembership.Role.SCHOOL_OWNER:
@@ -194,20 +191,81 @@ class SchoolInvitationCreateSerializer(serializers.ModelSerializer):
 
             if value in restricted_roles:
                 raise serializers.ValidationError(
-                    "School Admins cannot invite School Owners "
-                    "or other School Admins."
+                    "School Admins cannot invite School Owners or other School Admins."
                 )
 
         return value
 
     def validate(self, attrs):
         actor_membership = self.context["actor_membership"]
-
         school = actor_membership.school
+
         email = attrs["email"]
         role = attrs["role"]
+        guardian_id = attrs.pop("guardian_id", None)
 
-        # Prevent invitations for an existing active membership.
+        if role == SchoolMembership.Role.PARENT:
+            if not guardian_id:
+                raise serializers.ValidationError({
+                    "guardian_id": (
+                        "A guardian record is required for parent invitations."
+                    )
+                })
+
+            from apps.students.models import Guardian
+
+            try:
+                guardian = Guardian.objects.get(
+                    id=guardian_id,
+                    school=school,
+                )
+            except Guardian.DoesNotExist:
+                raise serializers.ValidationError({
+                    "guardian_id": (
+                        "The selected guardian does not belong to this school."
+                    )
+                })
+
+            if not guardian.is_active:
+                raise serializers.ValidationError({
+                    "guardian_id": (
+                        "This guardian profile is inactive."
+                    )
+                })
+
+            if not guardian.email:
+                raise serializers.ValidationError({
+                    "guardian_id": (
+                        "The guardian must have an email address before an invitation can be sent."
+                    )
+                })
+
+            if guardian.email.strip().lower() != email:
+                raise serializers.ValidationError({
+                    "email": (
+                        "The invitation email must match the guardian's registered email."
+                    )
+                })
+
+            if (
+                guardian.user_id
+                and guardian.user.email.strip().lower() != email
+            ):
+                raise serializers.ValidationError({
+                    "guardian_id": (
+                        "This guardian is already connected to another account."
+                    )
+                })
+
+            attrs["guardian"] = guardian
+
+        elif guardian_id:
+            raise serializers.ValidationError({
+                "guardian_id": (
+                    "A guardian record can only be specified for parent invitations."
+                )
+            })
+
         existing_membership = SchoolMembership.objects.filter(
             school=school,
             user__email__iexact=email,
@@ -218,12 +276,10 @@ class SchoolInvitationCreateSerializer(serializers.ModelSerializer):
         if existing_membership:
             raise serializers.ValidationError({
                 "email": (
-                    "This person already has an active membership "
-                    "with this role in the school."
+                    "This person already has an active membership with this role in the school."
                 )
             })
 
-        # Prevent duplicate pending invitations.
         existing_invitation = SchoolInvitation.objects.filter(
             school=school,
             email__iexact=email,
@@ -259,22 +315,66 @@ class SchoolInvitationAcceptSerializer(serializers.Serializer):
         return value
 
 
+
 class SchoolMembershipApplicationCreateSerializer(serializers.ModelSerializer):
     """
-    Validates a membership application submitted by an
-    authenticated BaloraEdu user.
+    Validates membership applications submitted by authenticated
+    BaloraEdu users.
+
+    Parent applications must include admission numbers for the
+    students they are requesting access to.
     """
+
+    student_admission_numbers = serializers.ListField(
+        child=serializers.CharField(
+            max_length=50,
+            trim_whitespace=True,
+        ),
+        required=False,
+        allow_empty=False,
+        max_length=50,
+        write_only=True,
+    )
 
     class Meta:
         model = SchoolMembershipApplication
-        fields = ["requested_role"]
+        fields = [
+            "requested_role",
+            "student_admission_numbers",
+        ]
 
     def validate(self, attrs):
+        from apps.students.models import Student
+
         request = self.context["request"]
         school = self.context["school"]
+        applicant = self.context.get("applicant", request.user)
         requested_role = attrs["requested_role"]
 
-        if not request.user.is_active:
+        is_parent_application = (
+            requested_role == SchoolMembership.Role.PARENT
+        )
+
+        admission_numbers = attrs.get("student_admission_numbers", [])
+
+        # Only parent applications may submit student admission numbers.
+        if not is_parent_application and admission_numbers:
+            raise serializers.ValidationError({
+                "student_admission_numbers": (
+                    "Student admission numbers can only be provided "
+                    "for parent applications."
+                )
+            })
+
+        # Parent applications must identify at least one student.
+        if is_parent_application and not admission_numbers:
+            raise serializers.ValidationError({
+                "student_admission_numbers": (
+                    "Enter at least one student admission number."
+                )
+            })
+
+        if not applicant.is_active:
             raise serializers.ValidationError(
                 "Your account is not active."
             )
@@ -287,9 +387,66 @@ class SchoolMembershipApplicationCreateSerializer(serializers.ModelSerializer):
                 "Applications are currently unavailable for this school."
             )
 
+        # Validate the submitted student admission numbers.
+        if is_parent_application:
+            cleaned_numbers = [
+                number.strip()
+                for number in admission_numbers
+            ]
+
+            normalized_numbers = [
+                number.casefold()
+                for number in cleaned_numbers
+            ]
+
+            if len(normalized_numbers) != len(set(normalized_numbers)):
+                raise serializers.ValidationError({
+                    "student_admission_numbers": (
+                        "You cannot enter the same admission number more than once."
+                    )
+                })
+
+            student_query = Q()
+
+            for number in cleaned_numbers:
+                student_query |= Q(admission_number__iexact=number)
+
+            students = Student.objects.filter(
+                student_query,
+                school=school,
+                status=Student.Status.ACTIVE,
+            )
+
+            students_by_number = {
+                student.admission_number.casefold(): student
+                for student in students
+            }
+
+            missing_numbers = [
+                number
+                for number in cleaned_numbers
+                if number.casefold() not in students_by_number
+            ]
+
+            if missing_numbers:
+                raise serializers.ValidationError({
+                    "student_admission_numbers": {
+                        "detail": (
+                            "Some admission numbers are invalid, inactive, "
+                            "or do not belong to this school."
+                        ),
+                        "invalid_numbers": missing_numbers,
+                    }
+                })
+
+            attrs["_requested_students"] = [
+                students_by_number[number.casefold()]
+                for number in normalized_numbers
+            ]
+
         existing_membership = SchoolMembership.objects.filter(
             school=school,
-            user=request.user,
+            user=applicant,
             role=requested_role,
         ).first()
 
@@ -328,7 +485,7 @@ class SchoolMembershipApplicationCreateSerializer(serializers.ModelSerializer):
 
         existing_invitation = SchoolInvitation.objects.filter(
             school=school,
-            email__iexact=request.user.email.strip(),
+            email__iexact=applicant.email.strip(),
             role=requested_role,
             status=SchoolInvitation.Status.PENDING,
             expires_at__gt=timezone.now(),
@@ -344,7 +501,7 @@ class SchoolMembershipApplicationCreateSerializer(serializers.ModelSerializer):
 
         existing_application = SchoolMembershipApplication.objects.filter(
             school=school,
-            applicant=request.user,
+            applicant=applicant,
             requested_role=requested_role,
             status=SchoolMembershipApplication.Status.PENDING,
         ).exists()
@@ -357,6 +514,31 @@ class SchoolMembershipApplicationCreateSerializer(serializers.ModelSerializer):
             })
 
         return attrs
+
+    def create(self, validated_data):
+        from .models import SchoolMembershipApplicationStudent
+
+        requested_students = validated_data.pop(
+            "_requested_students",
+            [],
+        )
+
+        validated_data.pop("student_admission_numbers", None)
+
+        with transaction.atomic():
+            application = super().create(validated_data)
+
+            if requested_students:
+                SchoolMembershipApplicationStudent.objects.bulk_create([
+                    SchoolMembershipApplicationStudent(
+                        application=application,
+                        student=student,
+                    )
+                    for student in requested_students
+                ])
+
+        return application
+
 
 class MySchoolMembershipApplicationSerializer(serializers.ModelSerializer):
     school_name = serializers.CharField(source="school.name", read_only=True)

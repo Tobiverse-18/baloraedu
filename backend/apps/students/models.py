@@ -260,6 +260,17 @@ class Guardian(models.Model):
 
     is_active = models.BooleanField(default=True)
 
+    is_active = models.BooleanField(default=True)
+
+    membership_suspended_by_guardian = models.BooleanField(
+        default=False,
+        editable=False,
+        help_text=(
+            "Tracks whether this guardian's parent membership "
+            "was suspended because the guardian was deactivated."
+        ),
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     updated_at = models.DateTimeField(auto_now=True)

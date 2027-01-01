@@ -209,7 +209,7 @@ class StudentGuardianListAPITests(StudentGuardianAPITestBase):
         self.assertIn(str(own_relationship.id), relationship_ids)
         self.assertNotIn(str(another_relationship.id), relationship_ids)
 
-    def test_teacher_cannot_list_relationships(self):
+    def test_teacher_can_list_relationships(self):
         teacher = self.create_user(
             "relationship-teacher@example.com",
         )
@@ -220,14 +220,23 @@ class StudentGuardianListAPITests(StudentGuardianAPITestBase):
             SchoolMembership.Role.TEACHER,
         )
 
+        relationship = self.create_relationship()
+
         self.authenticate(teacher)
 
         response = self.client.get(self.relationship_list_url)
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_403_FORBIDDEN,
+            status.HTTP_200_OK,
         )
+
+        relationship_ids = [
+            str(item["id"])
+            for item in self.response_items(response)
+        ]
+
+        self.assertIn(str(relationship.id), relationship_ids)
 
     def test_student_cannot_list_relationships(self):
         student = self.create_user(
@@ -323,7 +332,7 @@ class StudentGuardianCreateAPITests(StudentGuardianAPITestBase):
         self.assertEqual(relationship.student.school, self.school)
         self.assertEqual(relationship.guardian.school, self.school)
 
-    def test_accountant_cannot_create_relationship(self):
+    def test_accountant_can_create_relationship(self):
         accountant = self.create_user(
             "relationship-accountant-create@example.com",
         )
@@ -349,7 +358,14 @@ class StudentGuardianCreateAPITests(StudentGuardianAPITestBase):
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_403_FORBIDDEN,
+            status.HTTP_201_CREATED,
+        )
+
+        self.assertTrue(
+            StudentGuardian.objects.filter(
+                student=student,
+                guardian=guardian,
+            ).exists()
         )
 
     def test_parent_cannot_create_relationship(self):
@@ -596,7 +612,7 @@ class StudentGuardianDetailAPITests(StudentGuardianAPITestBase):
             status.HTTP_200_OK,
         )
 
-    def test_delete_relationship_is_not_allowed(self):
+    def test_school_admin_can_delete_relationship(self):
         relationship = self.create_relationship()
 
         self.authenticate(self.admin)
@@ -605,15 +621,12 @@ class StudentGuardianDetailAPITests(StudentGuardianAPITestBase):
             self.relationship_detail_url(relationship),
         )
 
-        self.assertIn(
+        self.assertEqual(
             response.status_code,
-            [
-                status.HTTP_403_FORBIDDEN,
-                status.HTTP_405_METHOD_NOT_ALLOWED,
-            ],
+            status.HTTP_204_NO_CONTENT,
         )
 
-        self.assertTrue(
+        self.assertFalse(
             StudentGuardian.objects.filter(
                 pk=relationship.pk,
             ).exists()

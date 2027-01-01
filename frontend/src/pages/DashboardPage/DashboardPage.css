@@ -383,3 +383,20 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Restore breathing room around the Overview dashboard */
+@media (max-width: 760px) {
+  .dashboard-overview {
+    width: 100%;
+    box-sizing: border-box;
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+}
+
+@media (max-width: 400px) {
+  .dashboard-overview {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}

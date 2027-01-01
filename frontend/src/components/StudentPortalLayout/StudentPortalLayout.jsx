@@ -49,7 +49,7 @@ const navigationItems = [
   {
     label: 'Assignments',
     icon: NotebookPen,
-    comingSoon: true,
+    path: 'student/assignments',
   },
   {
     label: 'Fees & Payments',
@@ -117,9 +117,11 @@ function StudentPortalLayout({ children, schoolId }) {
     ? 'Attendance'
     : location.pathname.endsWith('/timetable')
       ? 'Timetable'
-      : location.pathname.endsWith('/profile')
-        ? 'My Profile'
-        : 'Dashboard';
+      : location.pathname.endsWith('/assignments')
+        ? 'Assignments'
+        : location.pathname.endsWith('/profile')
+          ? 'My Profile'
+          : 'Dashboard';
 
   const handleLogout = async () => {
     try {

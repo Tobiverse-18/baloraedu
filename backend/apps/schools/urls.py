@@ -146,4 +146,8 @@ urlpatterns = [
         ParentRegistrationView.as_view(),
         name="parent-registration",
     ),
+    path(
+        "<uuid:school_id>/assignments/",
+        include("apps.assignments.urls"),
+    ),
 ]

@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     "apps.platform_payments.apps.PlatformPaymentsConfig",
     "apps.attendance.apps.AttendanceConfig",
     "apps.school_calendar.apps.SchoolCalendarConfig",
+    "apps.assignments.apps.AssignmentsConfig",
 ]
 
 

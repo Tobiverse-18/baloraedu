@@ -1,0 +1,399 @@
+.student-assignments-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  color: #3B3033;
+}
+
+.student-assignments-heading,
+.student-assignments-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.student-assignments-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+  color: #BD9363;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+
+.student-assignments-eyebrow span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #BD9363;
+}
+
+.student-assignments-heading h1 {
+  margin: 0;
+  color: #542033;
+  font-size: 27px;
+  font-weight: 750;
+}
+
+.student-assignments-heading p,
+.student-assignments-list-heading p {
+  margin: 7px 0 0;
+  color: #817579;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.student-assignments-heading-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 55px;
+  height: 55px;
+  border-radius: 13px;
+  background: #F0E4D5;
+  color: #702D43;
+}
+
+.student-assignments-summary {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 20px;
+  border: 1px solid #E8D9C8;
+  border-radius: 13px;
+  background: #F0E4D5;
+}
+
+.student-assignments-summary-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 11px;
+  background: #702D43;
+  color: #fff;
+}
+
+.student-assignments-summary > div:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.student-assignments-summary strong {
+  color: #542033;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.student-assignments-summary span {
+  color: #817579;
+  font-size: 12px;
+}
+
+.student-assignments-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid #EAD1D1;
+  border-radius: 10px;
+  background: #FBF0EF;
+  color: #9C4F4F;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.student-assignments-error > span {
+  flex: 1;
+}
+
+.student-assignments-error button {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 7px;
+  background: #702D43;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.student-assignments-error button:hover:not(:disabled) {
+  background: #542033;
+}
+
+.student-assignments-error button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.student-assignments-list-heading {
+  margin-top: 3px;
+}
+
+.student-assignments-list-heading h2 {
+  margin: 0;
+  color: #542033;
+  font-size: 18px;
+  font-weight: 750;
+}
+
+.student-assignments-refresh {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 39px;
+  height: 39px;
+  border: 1px solid #E6DCD7;
+  border-radius: 9px;
+  background: #fff;
+  color: #702D43;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.student-assignments-refresh:hover:not(:disabled) {
+  border-color: #BD9363;
+  background: #F5EEE3;
+}
+
+.student-assignments-refresh:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.student-assignments-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 17px;
+}
+
+.student-assignment-card {
+  overflow: hidden;
+  border: 1px solid #E9DED2;
+  border-radius: 13px;
+  background: #F5EEE3;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.student-assignment-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 22px rgba(84, 32, 51, 0.08);
+}
+
+.student-assignment-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 210px;
+  overflow: hidden;
+  background: #F0E4D5;
+  cursor: zoom-in;
+}
+
+.student-assignment-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: transform 0.25s ease;
+}
+
+.student-assignment-card:hover .student-assignment-image img {
+  transform: scale(1.025);
+}
+
+.student-assignment-details {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  padding: 16px;
+  background: #F5EEE3;
+}
+
+.student-assignment-label {
+  display: block;
+  margin-bottom: 6px;
+  color: #BD9363;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.1px;
+}
+
+.student-assignment-details h3 {
+  margin: 0;
+  color: #542033;
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.student-assignment-date {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 12px;
+  border-top: 1px solid #E9DED2;
+  color: #817579;
+  font-size: 11px;
+}
+
+.student-assignment-date svg {
+  flex-shrink: 0;
+  color: #BD9363;
+}
+
+.student-assignments-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 230px;
+  padding: 35px 22px;
+  border: 1px dashed #DCCABB;
+  border-radius: 13px;
+  background: #F5EEE3;
+  color: #817579;
+  text-align: center;
+}
+
+.student-assignments-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  margin-bottom: 15px;
+  border-radius: 17px;
+  background: #F0E4D5;
+  color: #702D43;
+}
+
+.student-assignments-state h3 {
+  margin: 0;
+  color: #542033;
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.student-assignments-state p {
+  max-width: 440px;
+  margin: 9px 0 0;
+  color: #817579;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.student-assignment-spin {
+  color: #702D43;
+  animation: student-assignment-rotate 1s linear infinite;
+}
+
+@keyframes student-assignment-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .student-assignments-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .student-assignments-page {
+    gap: 18px;
+  }
+
+  .student-assignments-heading {
+    align-items: flex-start;
+  }
+
+  .student-assignments-heading h1 {
+    font-size: 23px;
+  }
+
+  .student-assignments-heading p,
+  .student-assignments-list-heading p {
+    font-size: 12px;
+  }
+
+  .student-assignments-heading-icon {
+    width: 45px;
+    height: 45px;
+  }
+
+  .student-assignments-summary {
+    padding: 16px;
+    gap: 11px;
+  }
+
+  .student-assignments-summary-icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .student-assignments-summary strong {
+    font-size: 16px;
+  }
+
+  .student-assignments-grid {
+    gap: 11px;
+  }
+
+  .student-assignment-image {
+    height: 165px;
+  }
+
+  .student-assignment-details {
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .student-assignment-details h3 {
+    font-size: 13px;
+  }
+
+  .student-assignment-date {
+    font-size: 10px;
+  }
+
+  .student-assignments-state {
+    min-height: 210px;
+    padding: 28px 16px;
+  }
+
+  .student-assignments-error {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .student-assignments-error > span {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 380px) {
+  .student-assignments-heading {
+    flex-direction: column;
+  }
+
+  .student-assignments-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .student-assignment-image {
+    height: 210px;
+  }
+
+  .student-assignments-list-heading {
+    align-items: flex-start;
+  }
+}

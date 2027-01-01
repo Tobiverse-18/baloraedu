@@ -9,10 +9,20 @@
   --workspace-background: #E9EDF4;
 
   display: flex;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 100vh;
   background: var(--workspace-background);
   color: var(--workspace-text);
   font-family: inherit;
+  box-sizing: border-box;
+}
+
+.workspace-page *,
+.workspace-page *::before,
+.workspace-page *::after {
+  box-sizing: border-box;
 }
 
 /* Loading and error pages */
@@ -126,6 +136,7 @@
   display: flex;
   flex-direction: column;
   padding: 25px 17px 18px;
+  overflow-x: hidden;
   overflow-y: auto;
   background: #fff;
   border-right: 1px solid var(--workspace-border);
@@ -238,6 +249,7 @@
   background: transparent;
   color: #667287;
   text-align: left;
+  text-decoration: none;
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
@@ -322,9 +334,10 @@
 /* Main area */
 
 .workspace-main-area {
+  flex: 1 1 0%;
+  width: auto;
   min-width: 0;
   min-height: 100vh;
-  flex: 1;
   margin-left: 258px;
 }
 
@@ -348,6 +361,7 @@
   display: flex;
   align-items: center;
   gap: 17px;
+  min-width: 0;
 }
 
 .workspace-breadcrumb {
@@ -368,6 +382,7 @@
   display: none;
   width: 40px;
   height: 40px;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   border: 1px solid var(--workspace-border);
@@ -381,6 +396,7 @@
   position: relative;
   width: 39px;
   height: 39px;
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   border: 1px solid var(--workspace-border);
@@ -397,6 +413,7 @@
 
 .workspace-account-wrapper {
   position: relative;
+  flex-shrink: 0;
 }
 
 .workspace-account-button {
@@ -488,6 +505,7 @@
 .workspace-content {
   width: 100%;
   max-width: 1500px;
+  min-width: 0;
   padding: 39px;
   margin: 0 auto;
 }
@@ -663,6 +681,7 @@
 /* School information */
 
 .workspace-section {
+  min-width: 0;
   margin-top: 31px;
 }
 
@@ -793,7 +812,7 @@
   display: none;
 }
 
-/* Responsive */
+/* Tablet */
 
 @media (max-width: 1100px) {
   .workspace-content {
@@ -801,7 +820,7 @@
   }
 
   .workspace-topbar {
-    padding: 0 30px;
+    padding: 0 25px;
   }
 
   .workspace-information-grid {
@@ -809,11 +828,33 @@
   }
 }
 
+/* Mobile and tablet */
+
 @media (max-width: 760px) {
+  .workspace-page {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: clip;
+  }
+
   .workspace-sidebar {
-    width: 275px;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 50;
+    width: min(275px, 85vw);
+    max-width: 85vw;
+    height: 100vh;
+    height: 100dvh;
+    padding: 22px 17px 18px;
     transform: translateX(-100%);
     transition: transform 0.25s ease;
+    overflow-x: hidden;
+    overflow-y: auto;
     box-shadow: none;
   }
 
@@ -836,24 +877,32 @@
   }
 
   .workspace-main-area {
-    margin-left: 0;
+    display: block;
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 100vh;
+    margin: 0;
   }
 
   .workspace-topbar {
+    position: sticky;
+    top: 0;
+    width: 100%;
     min-height: 67px;
-    padding: 0 19px;
+    padding: 0 18px;
+    gap: 10px;
+  }
+
+  .workspace-topbar-left,
+  .workspace-topbar-right {
+    min-width: 0;
+    gap: 10px;
   }
 
   .workspace-menu-button {
     display: flex;
-  }
-
-  .workspace-topbar-left {
-    gap: 12px;
-  }
-
-  .workspace-topbar-right {
-    gap: 10px;
   }
 
   .workspace-account-details {
@@ -865,42 +914,62 @@
   }
 
   .workspace-content {
-    padding: 27px 20px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 25px 20px;
+    margin: 0;
   }
 
   .workspace-page-heading {
     align-items: flex-start;
     flex-direction: column;
-    gap: 16px;
+    gap: 15px;
+  }
+
+  .workspace-welcome-banner {
+    max-width: 100%;
   }
 }
 
+/* Small mobile screens */
+
 @media (max-width: 520px) {
+  .workspace-topbar {
+    min-height: 62px;
+    padding: 0 12px;
+  }
+
+  .workspace-topbar-left,
+  .workspace-topbar-right {
+    gap: 8px;
+  }
+
   .workspace-breadcrumb {
-    max-width: 180px;
-    gap: 7px;
+    max-width: 150px;
+    gap: 6px;
     font-size: 10px;
   }
 
   .workspace-breadcrumb strong {
-    max-width: 115px;
+    max-width: 95px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .workspace-notification-button {
-    width: 35px;
-    height: 35px;
-  }
-
-  .workspace-account-avatar {
     width: 34px;
     height: 34px;
   }
 
+  .workspace-account-avatar {
+    width: 33px;
+    height: 33px;
+  }
+
   .workspace-content {
-    padding: 24px 15px;
+    padding: 22px 15px;
   }
 
   .workspace-page-heading h1 {
@@ -908,7 +977,7 @@
   }
 
   .workspace-information-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .workspace-information-item {
@@ -923,7 +992,7 @@
   .workspace-welcome-banner {
     align-items: flex-start;
     flex-direction: column;
-    padding: 23px 20px;
+    padding: 23px 19px;
   }
 
   .workspace-welcome-banner h2 {
@@ -944,6 +1013,19 @@
   }
 }
 
+/* Prevent horizontal overflow on smaller screens */
+
+@media (max-width: 760px) {
+  .workspace-main-area,
+  .workspace-content,
+  .workspace-content > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+/* Reduced motion accessibility */
+
 @media (prefers-reduced-motion: reduce) {
   .workspace-page *,
   .workspace-page *::before,
@@ -952,5 +1034,42 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Consistent staff page width and spacing */
+@media (max-width: 760px) {
+  .workspace-content {
+    width: 100%;
+    max-width: 100%;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .workspace-content > * {
+    width: 100%;
+    max-width: 100%;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+.workspace-overview-page {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+@media (max-width: 760px) {
+  .workspace-overview-page {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+}
+
+@media (max-width: 520px) {
+  .workspace-overview-page {
+    padding-left: 15px;
+    padding-right: 15px;
   }
 }

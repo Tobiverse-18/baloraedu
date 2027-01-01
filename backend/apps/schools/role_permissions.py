@@ -1,4 +1,3 @@
-
 from .models import SchoolMembership
 from .permission_registry import SchoolPermissions
 
@@ -30,6 +29,9 @@ ROLE_PERMISSIONS = {
 
         SchoolPermissions.EXAMS_VIEW,
         SchoolPermissions.EXAMS_MANAGE,
+
+        SchoolPermissions.ASSIGNMENTS_VIEW,
+        SchoolPermissions.ASSIGNMENTS_MANAGE,
 
         SchoolPermissions.FEES_VIEW,
         SchoolPermissions.FEES_MANAGE,
@@ -69,6 +71,9 @@ ROLE_PERMISSIONS = {
         SchoolPermissions.EXAMS_VIEW,
         SchoolPermissions.EXAMS_MANAGE,
 
+        SchoolPermissions.ASSIGNMENTS_VIEW,
+        SchoolPermissions.ASSIGNMENTS_MANAGE,
+
         SchoolPermissions.FEES_VIEW,
         SchoolPermissions.FEES_MANAGE,
 
@@ -103,6 +108,9 @@ ROLE_PERMISSIONS = {
         SchoolPermissions.EXAMS_VIEW,
         SchoolPermissions.EXAMS_MANAGE,
 
+        SchoolPermissions.ASSIGNMENTS_VIEW,
+        SchoolPermissions.ASSIGNMENTS_MANAGE,
+
         SchoolPermissions.FEES_VIEW,
 
         SchoolPermissions.ACCOUNTING_VIEW,
@@ -121,6 +129,9 @@ ROLE_PERMISSIONS = {
         SchoolPermissions.STAFF_DIRECTORY_VIEW,
 
         SchoolPermissions.CALENDAR_VIEW,
+
+        SchoolPermissions.ASSIGNMENTS_VIEW,
+        SchoolPermissions.ASSIGNMENTS_MANAGE,
 
         SchoolPermissions.FEES_VIEW,
         SchoolPermissions.FEES_MANAGE,
@@ -146,6 +157,9 @@ ROLE_PERMISSIONS = {
         SchoolPermissions.EXAMS_VIEW,
         SchoolPermissions.EXAMS_MANAGE,
 
+        SchoolPermissions.ASSIGNMENTS_VIEW,
+        SchoolPermissions.ASSIGNMENTS_MANAGE,
+
         SchoolPermissions.TIMETABLES_VIEW,
     },
 
@@ -156,10 +170,12 @@ ROLE_PERMISSIONS = {
         SchoolPermissions.STUDENTS_MANAGE,
         SchoolPermissions.TIMETABLES_VIEW,
         SchoolPermissions.ACADEMICS_VIEW,
-        SchoolPermissions.CALENDAR_VIEW,
 
         SchoolPermissions.GUARDIANS_VIEW,
         SchoolPermissions.GUARDIANS_MANAGE,
+
+        SchoolPermissions.ASSIGNMENTS_VIEW,
+        SchoolPermissions.ASSIGNMENTS_MANAGE,
     },
 
     SchoolMembership.Role.PARENT: {
@@ -189,6 +205,7 @@ ROLE_PERMISSIONS = {
     },
 }
 
+
 # Additional leadership roles inherit Principal permissions.
 ROLE_PERMISSIONS[SchoolMembership.Role.HEADMASTER] = (
     ROLE_PERMISSIONS[SchoolMembership.Role.PRINCIPAL].copy()
@@ -205,6 +222,7 @@ ROLE_PERMISSIONS[SchoolMembership.Role.HEAD_OF_SCHOOL] = (
 ROLE_PERMISSIONS[SchoolMembership.Role.VICE_PRINCIPAL] = (
     ROLE_PERMISSIONS[SchoolMembership.Role.PRINCIPAL].copy()
 )
+
 
 # IT Administrators receive full operational permissions,
 # but not subscription management or ownership privileges.

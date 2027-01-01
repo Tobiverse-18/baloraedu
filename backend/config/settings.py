@@ -1,10 +1,13 @@
 from pathlib import Path
 import os
+from datetime import timedelta
+
+import dj_database_url
 from dotenv import load_dotenv
+from corsheaders.defaults import default_headers
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-
-from datetime import timedelta
 
 # Load environment variables
 load_dotenv(BASE_DIR / ".env")
@@ -19,7 +22,10 @@ SECRET_KEY = os.getenv(
     "django-insecure-baloraedu-local-development-only"
 )
 
-DEBUG = os.getenv("DJANGO_DEBUG", "True").strip().lower() == "true"
+DEBUG = os.getenv(
+    "DJANGO_DEBUG",
+    "True"
+).strip().lower() == "true"
 
 ALLOWED_HOSTS = [
     host.strip()
@@ -29,6 +35,11 @@ ALLOWED_HOSTS = [
     ).split(",")
     if host.strip()
 ]
+
+if not DEBUG and SECRET_KEY == "django-insecure-baloraedu-local-development-only":
+    raise RuntimeError(
+        "DJANGO_SECRET_KEY must be configured in production."
+    )
 
 
 # --------------------------------------------------
@@ -47,6 +58,8 @@ INSTALLED_APPS = [
     "rest_framework",
     "corsheaders",
     "rest_framework_simplejwt.token_blacklist",
+    "cloudinary_storage",
+    "cloudinary",
 
     # Balora Edu applications
     "apps.accounts.apps.AccountsConfig",
@@ -68,6 +81,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -121,18 +135,13 @@ ASGI_APPLICATION = "config.asgi.application"
 
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
-if DATABASE_URL.startswith(("postgresql://", "postgres://")):
+if DATABASE_URL:
     DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.getenv("DB_NAME", ""),
-            "USER": os.getenv("DB_USER", ""),
-            "PASSWORD": os.getenv("DB_PASSWORD", ""),
-            "HOST": os.getenv("DB_HOST", "localhost"),
-            "PORT": os.getenv("DB_PORT", "5432"),
-            "CONN_MAX_AGE": 60,
-            "CONN_HEALTH_CHECKS": True,
-        }
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=600,
+            conn_health_checks=True,
+        )
     }
 else:
     DATABASES = {
@@ -179,11 +188,29 @@ USE_TZ = True
 # STATIC AND MEDIA FILES
 # --------------------------------------------------
 
-STATIC_URL = "static/"
+STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
-MEDIA_URL = "media/"
+MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+if DEBUG:
+    # Local development: use local filesystem storage.
+    DEFAULT_MEDIA_STORAGE = "django.core.files.storage.FileSystemStorage"
+else:
+    # Production: store uploaded media on Cloudinary.
+    DEFAULT_MEDIA_STORAGE = (
+        "cloudinary_storage.storage.MediaCloudinaryStorage"
+    )
+
+STORAGES = {
+    "default": {
+        "BACKEND": DEFAULT_MEDIA_STORAGE,
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
 
 
 # --------------------------------------------------
@@ -214,36 +241,28 @@ REST_FRAMEWORK = {
     ],
 }
 
+
 # --------------------------------------------------
 # JWT AUTHENTICATION
 # --------------------------------------------------
 
 SIMPLE_JWT = {
-    # Access token expires after 15 minutes
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
-
-    # Refresh token expires after 7 days
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
 
-    # Generate a new refresh token when refreshing
     "ROTATE_REFRESH_TOKENS": True,
-
-    # Blacklist the previous refresh token
     "BLACKLIST_AFTER_ROTATION": True,
 
-    # Use Django's secret key for JWT signing
     "SIGNING_KEY": SECRET_KEY,
 
-    # JWT authentication header
     "AUTH_HEADER_TYPES": ("Bearer",),
 
-    # User identification field
     "USER_ID_FIELD": "id",
     "USER_ID_CLAIM": "user_id",
 
-    # Do not expose inactive accounts through JWT
     "CHECK_USER_IS_ACTIVE": True,
 }
+
 
 # --------------------------------------------------
 # CORS CONFIGURATION
@@ -260,12 +279,11 @@ CORS_ALLOWED_ORIGINS = [
 
 CORS_ALLOW_CREDENTIALS = True
 
-from corsheaders.defaults import default_headers
-
 CORS_ALLOW_HEADERS = (
     *default_headers,
     "x-school-role",
 )
+
 
 # --------------------------------------------------
 # CSRF CONFIGURATION
@@ -288,13 +306,18 @@ CSRF_TRUSTED_ORIGINS = [
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 
+# Render terminates HTTPS at its proxy.
+SECURE_PROXY_SSL_HEADER = (
+    "HTTP_X_FORWARDED_PROTO",
+    "https"
+)
+
 if not DEBUG:
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = 31536000
-    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-    SECURE_HSTS_PRELOAD = True
+
 
 # --------------------------------------------------
 # EMAIL CONFIGURATION — RESEND SMTP
@@ -322,22 +345,27 @@ EMAIL_TIMEOUT = 20
 # PASSWORD RESET CONFIGURATION
 # --------------------------------------------------
 
-# Password reset links expire after one hour.
 PASSWORD_RESET_TIMEOUT = 3600
 
-# Frontend URL used to construct password reset links.
 FRONTEND_URL = os.getenv(
     "FRONTEND_URL",
     "http://localhost:5173"
 )
 
+
 # --------------------------------------------------
 # PAYSTACK CONFIGURATION
 # --------------------------------------------------
 
-PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY", "").strip()
+PAYSTACK_SECRET_KEY = os.getenv(
+    "PAYSTACK_SECRET_KEY",
+    ""
+).strip()
 
-PAYSTACK_PUBLIC_KEY = os.getenv("PAYSTACK_PUBLIC_KEY", "").strip()
+PAYSTACK_PUBLIC_KEY = os.getenv(
+    "PAYSTACK_PUBLIC_KEY",
+    ""
+).strip()
 
 PAYSTACK_BASE_URL = os.getenv(
     "PAYSTACK_BASE_URL",
@@ -345,3 +373,26 @@ PAYSTACK_BASE_URL = os.getenv(
 ).rstrip("/")
 
 PAYSTACK_TIMEOUT = 30
+
+
+# Cloudinary configuration
+CLOUDINARY_CLOUD_NAME = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+CLOUDINARY_API_KEY = os.getenv("CLOUDINARY_API_KEY", "").strip()
+CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET", "").strip()
+
+if not DEBUG:
+    if not all([
+        CLOUDINARY_CLOUD_NAME,
+        CLOUDINARY_API_KEY,
+        CLOUDINARY_API_SECRET,
+    ]):
+        raise RuntimeError(
+            "Cloudinary credentials must be configured in production."
+        )
+
+    CLOUDINARY_STORAGE = {
+        "CLOUD_NAME": CLOUDINARY_CLOUD_NAME,
+        "API_KEY": CLOUDINARY_API_KEY,
+        "API_SECRET": CLOUDINARY_API_SECRET,
+        "SECURE": True,
+    }
